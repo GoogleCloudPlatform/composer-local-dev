@@ -71,7 +71,8 @@ Local Development CLI tool and Cloud Composer.
 
 In order to run the CLI tool, install the following prerequisites:
 
-- Python 3.11-3.14 with `pip`
+- Python 3.11-3.14
+- [uv][13] (recommended) or `pip`
 - [gcloud CLI][2]
 - Docker or Podman
 
@@ -106,16 +107,69 @@ environment's service account makes the calls.
 ## Install from the source code
 
 1. Clone this repository
-2. In the top-level directory of the cloned repository, run:
+2. In the top-level directory of the cloned repository, install the tool
+   using one of the methods below.
 
-    ```bash
-    pip install .
-    ```
+### Using uv (recommended)
+
+Install `composer-dev` as a standalone tool in an isolated environment:
+
+```bash
+uv tool install .
+```
+
+`uv` installs the `composer-dev` executable into its tool bin directory
+(usually `~/.local/bin`). If this directory is not in your `PATH`, `uv`
+displays a warning. You can run `uv tool update-shell` to add it to `PATH`.
+
+To upgrade the tool after pulling new changes, run:
+
+```bash
+uv tool install --reinstall .
+```
+
+### Using pip
+
+```bash
+pip install .
+```
 
 Depending on your `pip` configuration, the path at which the tool is installed
 might not be in `PATH` variable. If this is the case, `pip` displays a warning
 message. You can use information from this warning message to add this
 directory to the `PATH` variable in your operating system.
+
+## Development setup
+
+The project uses [uv][13] to manage the development environment.
+Dependencies are pinned in `uv.lock`.
+
+Create a virtual environment (`.venv`) with the project installed in editable
+mode together with all development dependencies (tests, docs, `pre-commit`):
+
+```bash
+uv sync
+```
+
+Run the CLI or the unit tests from that environment:
+
+```bash
+uv run composer-dev --help
+uv run pytest tests/unit
+```
+
+To run the full test matrix with `nox`, run:
+
+```bash
+uv run nox -s unit
+```
+
+If you add or change dependencies in `pyproject.toml`, update the lock file
+and commit it together with your change:
+
+```bash
+uv lock
+```
 
 ## Create a local Airflow environment with a specific Cloud Composer version
 
@@ -825,3 +879,4 @@ You can use one of the following solutions:
 [10]: https://airflow.apache.org/docs/apache-airflow/stable/configurations-ref.html
 [11]: https://cloud.google.com/composer/docs/composer-2/upgrade-environments
 [12]: https://www.python.org/dev/peps/pep-0508/#grammar
+[13]: https://docs.astral.sh/uv/getting-started/installation/

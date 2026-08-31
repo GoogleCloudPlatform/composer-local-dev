@@ -1,6 +1,96 @@
+[build-system]
+requires = ["setuptools>=77.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "composer-dev"
+dynamic = ["version"]
+description = "Local Development for Composer"
+readme = "README.md"
+requires-python = ">=3.11,<3.15"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [
+    {name = "Google LLC", email = "no-reply@google.com"}
+]
+keywords = ["google", "airflow", "composer", "local", "development"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Operating System :: OS Independent",
+    "Topic :: Internet"
+]
+dependencies = [
+    "click>=7.0,<8.2",
+    "docker>=7.0.0",
+    "google-auth>=2.27.0",
+    "google-cloud-orchestration-airflow>=1.2.0",
+    "google-cloud-artifact-registry>=1.2.0",
+    "rich-click==1.4.0"
+]
+
+[project.urls]
+Homepage = "https://github.com/GoogleCloudPlatform/composer-local-dev"
+
+[project.scripts]
+composer-dev = "composer_local_dev.__main__:cli"
+
+# Keep the extras below in sync with [dependency-groups] so that
+# `pip install .[dev]` and `uv sync` produce equivalent environments.
+[project.optional-dependencies]
+tests = [
+    "pytest",
+    "nox",
+    "coverage"
+]
+docs = [
+    "sphinx",
+    "sphinx-tabs==3.3.1",
+    "sphinx-copybutton==0.3.3"
+]
+dev = [
+    "composer-dev[tests,docs]",
+    "pre-commit"
+]
+
+[dependency-groups]
+dev = [
+    {include-group = "tests"},
+    {include-group = "docs"},
+    "pre-commit"
+]
+tests = [
+    "pytest",
+    "nox",
+    "coverage"
+]
+docs = [
+    "sphinx",
+    "sphinx-tabs==3.3.1",
+    "sphinx-copybutton==0.3.3"
+]
+
+[tool.setuptools.packages.find]
+include = ["composer_local_dev*"]
+
+[tool.setuptools.dynamic]
+version = {attr = "composer_local_dev.version.__version__"}
+
+[tool.setuptools.package-data]
+"composer_local_dev.docker_files" = [
+    "entrypoint.sh",
+    "run_as_user.sh"
+]
+
 [tool.black]
 line-length = 80
 target-version = ['py311', 'py312', 'py313', 'py314']
+
 [tool.isort]
 profile = "black"
 line_length = 80
@@ -9,6 +99,8 @@ line_length = 80
 testpaths = ["tests"]
 norecursedirs = ["composer", ".nox", "venv", ".venv", ".git", "build", "dist"]
 
-[build-system]
-requires = ["setuptools", "wheel"]
-build-backend = "setuptools.build_meta"
+# Pin public PyPI so uv.lock never records private mirror URLs (public repo).
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true

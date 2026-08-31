@@ -37,3 +37,6 @@ pytype_output/
 
 # Composer CLI
 composer/
+
+# Virtual environments
+.venv/
