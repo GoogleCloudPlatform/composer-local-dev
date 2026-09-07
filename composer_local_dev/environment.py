@@ -563,6 +563,22 @@ class EnvironmentConfig:
         self.editable_dependencies = self.config.get(
             "editable_dependencies", []
         )
+        self.use_custom_logging = self.parse_optional_bool_param(
+            "use_custom_logging"
+        )
+
+    def parse_optional_bool_param(self, name: str) -> Optional[bool]:
+        """
+        Get optional boolean parameter from the config. Returns None if the
+        parameter does not exist in the config. Accepts JSON booleans and
+        "true"/"false" strings (case-insensitive).
+        """
+        value = self.config.get(name)
+        if value is None or isinstance(value, bool):
+            return value
+        if isinstance(value, str) and value.lower() in ("true", "false"):
+            return value.lower() == "true"
+        raise errors.FailedToParseConfigParamBoolError(name, value)
 
     def load_configuration_from_file(self) -> Dict:
         """
@@ -669,6 +685,7 @@ class Environment:
         environment_vars: Optional[Dict] = None,
         editable_dependencies: Optional[List[str]] = None,
         constraints: Optional[List[str]] = None,
+        use_custom_logging: Optional[bool] = None,
     ):
         self.name = env_dir_path.name
         self.container_name = f"{constants.CONTAINER_NAME}-{self.name}"
@@ -716,6 +733,11 @@ class Environment:
             for p in (editable_dependencies or [])
         ]
         self.constraints = constraints if constraints is not None else []
+        # Custom logging is enabled by default. It is only applied if the image
+        # supports it, which is checked in the container entrypoint.
+        self.use_custom_logging: bool = (
+            use_custom_logging if use_custom_logging is not None else True
+        )
         self.docker_client = self.get_client()
 
     def get_client(self):
@@ -794,6 +816,7 @@ class Environment:
             cpu_count=config.cpu_count,
             environment_vars=environment_vars,
             editable_dependencies=config.editable_dependencies,
+            use_custom_logging=config.use_custom_logging,
         )
 
         if image:
@@ -1003,6 +1026,9 @@ class Environment:
             "CLOUDSDK_CORE_DISABLE_FILE_LOGGING": "True",
             "COMPOSER_EDITABLE_DEPENDENCIES": ":".join(editable_deps_paths),
             **ca_bundle_variables,
+            # Read by the container entrypoint, which sets Airflow logging config
+            # class to the composer-local-dev one if the image provides it.
+            "COMPOSER_LOCAL_DEV_CUSTOM_LOGGING": str(self.use_custom_logging),
             **default_db_variables,
             **self.get_environment_variables_for_image_version(),
         }
@@ -1037,6 +1063,7 @@ class Environment:
             "memory_limit": self.container_memory_limit,
             "cpu_count": self.container_cpu_count,
             "editable_dependencies": self.editable_dependencies,
+            "use_custom_logging": self.use_custom_logging,
         }
         with open(self.env_dir_path / "config.json", "w") as fp:
             json.dump(config, fp, indent=4)

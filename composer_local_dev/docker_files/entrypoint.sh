@@ -20,6 +20,29 @@ FAST_API_DIR=/opt/python3.11/lib/python3.11/site-packages/airflow/api_fastapi/
 
 run_as_user=/home/airflow/run_as_user.sh
 
+# Logging configuration provided by Composer images that strips Composer log labels
+# from task logs displayed in the Airflow UI (not available in older images).
+LOCAL_DEV_LOGGING_CONFIG_MODULE=airflow.composer.patches.logging.local_dev.log_config
+
+configure_custom_logging() {
+  if [ "${COMPOSER_LOCAL_DEV_CUSTOM_LOGGING}" != "True" ]; then
+    echo "Composer local dev custom logging is disabled."
+    return
+  fi
+  if [ -n "${AIRFLOW__LOGGING__LOGGING_CONFIG_CLASS}" ]; then
+    echo "AIRFLOW__LOGGING__LOGGING_CONFIG_CLASS is already set, skipping custom logging configuration."
+    return
+  fi
+  if ${run_as_user} python3 -W ignore -c \
+    "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('${LOCAL_DEV_LOGGING_CONFIG_MODULE}') else 1)" \
+    >/dev/null 2>&1; then
+    export AIRFLOW__LOGGING__LOGGING_CONFIG_CLASS="${LOCAL_DEV_LOGGING_CONFIG_MODULE}.LOGGING_CONFIG"
+    echo "Using Composer local dev logging configuration: ${AIRFLOW__LOGGING__LOGGING_CONFIG_CLASS}"
+  else
+    echo "Composer local dev logging configuration is not available in this image, using default logging."
+  fi
+}
+
 get_airflow_version() {
   airflow_version=$(${run_as_user} airflow version 2>/dev/null | grep -oE '[0-9]\.[0-9]+\.[0-9]+' | head -1)
   original_ifs="$IFS"
@@ -220,6 +243,7 @@ main() {
   airflow_version=($(get_airflow_version))
   major="${airflow_version[0]}"
 
+  configure_custom_logging
   init_airflow
 
   $run_as_user airflow scheduler &

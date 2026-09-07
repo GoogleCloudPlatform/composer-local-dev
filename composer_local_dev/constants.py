@@ -323,6 +323,10 @@ INVALID_INT_VALUE_ERROR = (
     "Invalid value for '{param_name}' configuration value."
     " '{value}' is not a valid integer."
 )
+INVALID_BOOL_VALUE_ERROR = (
+    "Invalid value for '{param_name}' configuration value."
+    " '{value}' is not a valid boolean (expected true or false)."
+)
 INVALID_INT_RANGE_VALUE_ERROR = (
     "Invalid value for '{param_name}' configuration value. "
     "{value} is not in the range {allowed_range}."

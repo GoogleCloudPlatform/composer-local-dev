@@ -853,6 +853,7 @@ class TestEnvironment:
             "PIP_CERT": constants.SYSTEM_CA_BUNDLE_PATH,
             "CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE": constants.SYSTEM_CA_BUNDLE_PATH,
             "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH": constants.SYSTEM_CA_BUNDLE_PATH,
+            "COMPOSER_LOCAL_DEV_CUSTOM_LOGGING": "True",
             "PGDATA": "/var/lib/postgresql/data/pgdata",
             "POSTGRES_USER": "postgres",
             "POSTGRES_PASSWORD": "airflow",
@@ -949,6 +950,7 @@ class TestEnvironment:
             "PIP_CERT": constants.SYSTEM_CA_BUNDLE_PATH,
             "CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE": constants.SYSTEM_CA_BUNDLE_PATH,
             "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH": constants.SYSTEM_CA_BUNDLE_PATH,
+            "COMPOSER_LOCAL_DEV_CUSTOM_LOGGING": "True",
             "PGDATA": "/var/lib/postgresql/data/pgdata",
             "POSTGRES_USER": "postgres",
             "POSTGRES_PASSWORD": "airflow",
@@ -1940,6 +1942,7 @@ class TestEnvironment:
             "PIP_CERT": constants.SYSTEM_CA_BUNDLE_PATH,
             "CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE": constants.SYSTEM_CA_BUNDLE_PATH,
             "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH": constants.SYSTEM_CA_BUNDLE_PATH,
+            "COMPOSER_LOCAL_DEV_CUSTOM_LOGGING": "True",
             **db_vars,
             **extra_vars,
         }
@@ -2012,6 +2015,7 @@ class TestEnvironment:
             "PIP_CERT": constants.SYSTEM_CA_BUNDLE_PATH,
             "CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE": constants.SYSTEM_CA_BUNDLE_PATH,
             "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH": constants.SYSTEM_CA_BUNDLE_PATH,
+            "COMPOSER_LOCAL_DEV_CUSTOM_LOGGING": "True",
             **db_vars,
             **extra_vars,
         }
@@ -2211,6 +2215,139 @@ class TestEnvironment:
             create_kwargs["environment"][constants.DEPS_HASH_ENV_VAR]
             == default_env.compute_dependencies_hash()
         )
+
+    @mock.patch("composer_local_dev.environment.docker.from_env")
+    @pytest.mark.parametrize(
+        "use_custom_logging, expected",
+        [(None, True), (True, True), (False, False)],
+    )
+    def test_use_custom_logging(
+        self, mocked_docker, use_custom_logging, expected
+    ):
+        env = environment.Environment(
+            env_dir_path=pathlib.Path("composer", "env_name"),
+            project_id="123",
+            image_version="composer-3-airflow-3.2.2-build.9",
+            location="eu-west",
+            dags_path="dags",
+            use_custom_logging=use_custom_logging,
+        )
+        assert env.use_custom_logging is expected
+        assert env.get_default_environment_variables({})[
+            "COMPOSER_LOCAL_DEV_CUSTOM_LOGGING"
+        ] == str(expected)
+
+    @mock.patch("composer_local_dev.environment.docker.from_env")
+    @pytest.mark.parametrize(
+        "image_version",
+        [
+            "composer-2.17.3-airflow-2.11.1",
+            "composer-3-airflow-2.10.5-build.1",
+            "composer-3-airflow-3.2.2-build.9",
+        ],
+    )
+    def test_custom_logging_does_not_set_logging_config_class(
+        self, mocked_docker, image_version
+    ):
+        # The logging config class is only set in the container entrypoint,
+        # after checking that the image provides the logging configuration.
+        env = environment.Environment(
+            env_dir_path=pathlib.Path("composer", "env_name"),
+            project_id="123",
+            image_version=image_version,
+            location="eu-west",
+            dags_path="dags",
+        )
+        assert (
+            "AIRFLOW__LOGGING__LOGGING_CONFIG_CLASS"
+            not in env.get_default_environment_variables({})
+        )
+
+    @mock.patch("composer_local_dev.environment.docker.from_env")
+    @mock.patch(
+        "composer_local_dev.environment.Environment.assert_valid_environment_configuration"
+    )
+    @mock.patch(
+        "composer_local_dev.environment.load_environment_variables",
+        return_value={},
+    )
+    @pytest.mark.parametrize(
+        "config_value, expected",
+        [
+            (None, True),
+            (True, True),
+            (False, False),
+            ("true", True),
+            ("False", False),
+        ],
+    )
+    def test_load_from_config_use_custom_logging(
+        self,
+        mocked_env_vars,
+        mocked_valid_config,
+        mocked_docker,
+        config_value,
+        expected,
+        tmp_path,
+    ):
+        config_data = {
+            "composer_project_id": "123",
+            "composer_image_version": "composer-3-airflow-3.2.2-build.9",
+            "composer_location": "us-central1",
+            "dags_path": "dags",
+            "dag_dir_list_interval": 10,
+            "database_engine": "postgresql",
+            "port": 8080,
+        }
+        if config_value is not None:
+            config_data["use_custom_logging"] = config_value
+        with open(tmp_path / "config.json", "w") as f:
+            json.dump(config_data, f)
+
+        env = environment.Environment.load_from_config(tmp_path, None, None)
+
+        assert env.use_custom_logging is expected
+
+    @pytest.mark.parametrize("config_value", ["yes", 1, "1", []])
+    def test_load_from_config_use_custom_logging_invalid(
+        self, config_value, tmp_path
+    ):
+        config_data = {
+            "composer_project_id": "123",
+            "composer_image_version": "composer-3-airflow-3.2.2-build.9",
+            "composer_location": "us-central1",
+            "dags_path": "dags",
+            "dag_dir_list_interval": 10,
+            "database_engine": "postgresql",
+            "port": 8080,
+            "use_custom_logging": config_value,
+        }
+        with open(tmp_path / "config.json", "w") as f:
+            json.dump(config_data, f)
+
+        with pytest.raises(
+            errors.FailedToParseConfigParamBoolError,
+            match="'use_custom_logging'",
+        ):
+            environment.EnvironmentConfig(tmp_path, None, None)
+
+    @mock.patch("composer_local_dev.environment.docker.from_env")
+    @pytest.mark.parametrize("use_custom_logging", [True, False])
+    def test_write_environment_config_use_custom_logging(
+        self, mocked_docker, use_custom_logging, tmp_path
+    ):
+        env = environment.Environment(
+            env_dir_path=tmp_path,
+            project_id="123",
+            image_version="composer-3-airflow-3.2.2-build.9",
+            location="eu-west",
+            dags_path="dags",
+            use_custom_logging=use_custom_logging,
+        )
+        env.write_environment_config_to_config_file()
+
+        with open(tmp_path / "config.json") as f:
+            assert json.load(f)["use_custom_logging"] is use_custom_logging
 
 
 def get_container_logs_mock(log_lines, status="running"):

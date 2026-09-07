@@ -129,6 +129,14 @@ class FailedToParseConfigParamIntError(InvalidConfigurationError):
         super().__init__(msg)
 
 
+class FailedToParseConfigParamBoolError(InvalidConfigurationError):
+    def __init__(self, param_name: str, value: str):
+        msg = constants.INVALID_BOOL_VALUE_ERROR.format(
+            param_name=param_name, value=value
+        )
+        super().__init__(msg)
+
+
 class FailedToParseConfigParamIntRangeError(InvalidConfigurationError):
     def __init__(
         self,
