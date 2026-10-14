@@ -2118,3 +2118,21 @@ class TestEnvironmentConfig:
         mocked_load_conf.return_value = config
         env_config = environment.EnvironmentConfig(tmp_path, None, None)
         assert env_config.data_path == str((tmp_path / "data").resolve())
+
+    @mock.patch(
+        "composer_local_dev.environment.EnvironmentConfig.load_configuration_from_file"
+    )
+    def test_database_engine_defaults_when_missing(
+        self, mocked_load_conf, tmp_path
+    ):
+        config = {
+            "composer_image_version": "composer-2.0.25-airflow-2.2.5",
+            "composer_location": "us-central1",
+            "composer_project_id": "project",
+            "dags_path": "/dags/",
+            "dag_dir_list_interval": 10,
+            "port": 8080,
+        }
+        mocked_load_conf.return_value = config
+        env_config = environment.EnvironmentConfig(tmp_path, None, None)
+        assert env_config.database_engine == constants.DatabaseEngine.postgresql

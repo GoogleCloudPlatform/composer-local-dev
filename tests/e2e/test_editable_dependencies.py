@@ -13,27 +13,22 @@
 # limitations under the License.
 
 import json
-import os
 import pathlib
-from unittest import mock
 
 import pytest
-from click.testing import CliRunner
 
-from composer_local_dev.cli import cli
 from composer_local_dev.environment import Environment
+from tests.e2e import run_app, run_cmd
 
 
 @pytest.mark.e2e
-@mock.patch("composer_local_dev.environment.assert_image_exists")
-def test_create_environment_with_editable_dependencies(
-    mock_assert_image, tmp_path, monkeypatch
+def test_create_and_start_environment_with_editable_dependencies(
+    composer_image_version, valid_project_id, env_name
 ):
-    # Change current working directory to isolated tmp_path
-    monkeypatch.chdir(tmp_path)
+    work_dir = pathlib.Path.cwd()
 
-    # Create dummy editable package directories
-    pkg_dir = tmp_path / "my_local_pkg"
+    # Create dummy editable package directory
+    pkg_dir = work_dir / "my_local_pkg"
     pkg_dir.mkdir()
     (pkg_dir / "pyproject.toml").write_text(
         "[build-system]\n"
@@ -43,30 +38,21 @@ def test_create_environment_with_editable_dependencies(
         "[project]\n"
         "name = 'my_local_pkg'\n"
         "version = '0.1.0'\n"
+        "description = 'Test editable package'\n"
     )
     (pkg_dir / "my_local_pkg").mkdir()
-    (pkg_dir / "my_local_pkg" / "__init__.py").write_text("def test(): pass")
-
-    runner = CliRunner()
-    result = runner.invoke(
-        cli,
-        [
-            "create",
-            "--from-image-version",
-            "composer-2.17.6-airflow-2.11.1",
-            "--project",
-            "local-dev-tool-testing",
-            "--editable-dependencies",
-            str(pkg_dir),
-            "test_env_editable",
-        ],
+    (pkg_dir / "my_local_pkg" / "__init__.py").write_text(
+        "def hello():\n    return 'hello_from_editable_pkg'\n"
     )
 
-    assert result.exit_code == 0, f"Command failed: {result.output}"
-
-    config_file_path = (
-        tmp_path / "composer" / "test_env_editable" / "config.json"
+    run_app(
+        f"create --from-image-version {composer_image_version} "
+        f"--project {valid_project_id} "
+        f"--editable-dependencies {pkg_dir} "
+        f"{env_name}"
     )
+
+    config_file_path = work_dir / "composer" / env_name / "config.json"
     assert config_file_path.is_file()
 
     with open(config_file_path) as f:
@@ -76,10 +62,23 @@ def test_create_environment_with_editable_dependencies(
 
     # Load environment to check default environment variables are set correctly
     env = Environment.load_from_config(
-        tmp_path / "composer" / "test_env_editable", None, None
+        work_dir / "composer" / env_name, None, None
     )
     default_vars = env.get_default_environment_variables({})
 
     assert "COMPOSER_EDITABLE_DEPENDENCIES" in default_vars
-    expected_deps_val = f"/home/airflow/editable_deps/0_my_local_pkg"
+    expected_deps_val = "/home/airflow/editable_deps/0_my_local_pkg"
     assert default_vars["COMPOSER_EDITABLE_DEPENDENCIES"] == expected_deps_val
+
+    run_app(f"start {env_name}")
+    # run_cmd splits the command string using str.split(), so the -c expression
+    # must not contain spaces.
+    exec_result = run_cmd(
+        f"docker exec -u airflow composer-local-dev-{env_name} "
+        "python3 -c print(__import__('my_local_pkg').hello())"
+    )
+    assert exec_result.returncode == 0
+    assert "hello_from_editable_pkg" in exec_result.stdout
+
+    run_app(f"stop {env_name}")
+    run_app(f"remove {env_name} --skip-confirmation")

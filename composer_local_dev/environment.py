@@ -418,7 +418,10 @@ class EnvironmentConfig:
             else:
                 self.db_port = constants.DEFAULT_DB_PORT
 
-        self.database_engine = self.get_str_param("database_engine")
+        # Backwards compatibility: don't fail on missing database_engine
+        self.database_engine = self.config.get(
+            "database_engine", constants.DatabaseEngine.postgresql
+        )
         self.editable_dependencies = self.config.get(
             "editable_dependencies", []
         )

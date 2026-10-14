@@ -1,0 +1,8 @@
+{
+    "composer_image_version": "composer-3-airflow-2.10.5-build.25",
+    "composer_location": "us-central1",
+    "composer_project_id": "local-dev-tool-testing",
+    "dags_path": "composer/legacy_env/dags",
+    "dag_dir_list_interval": 10,
+    "port": 8080
+}
