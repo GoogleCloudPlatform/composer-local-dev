@@ -16,7 +16,7 @@ import pathlib
 import pytest
 
 from composer_local_dev import constants
-from tests.e2e import run_app
+from tests.e2e import get_container_ids, get_network_ids, run_app
 
 
 @pytest.mark.e2e
@@ -140,8 +140,15 @@ def test_with_force_flag(env_name, composer_image_version, valid_project_id):
     )
     run_app(f"start {env_name}")
     assert env_dir.exists()
-    run_app(f"remove {env_name}", input="y", exit_code=2)  # no force flag
-    assert env_dir.exists()
+    assert get_container_ids(env_name), "Environment should be running"
+
+    run_app(f"remove {env_name} --force", input="y")
+
+    assert not env_dir.exists()
+    assert not get_container_ids(
+        env_name, include_stopped=True
+    ), "Containers should be removed"
+    assert not get_network_ids(env_name), "Docker network should be removed"
 
 
 @pytest.mark.e2e

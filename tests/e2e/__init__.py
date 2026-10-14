@@ -18,7 +18,7 @@ import pathlib
 import subprocess
 import tempfile
 import time
-from typing import Optional
+from typing import List, Optional
 
 from click.testing import CliRunner
 
@@ -155,3 +155,18 @@ def run_cmd(cmd: str):
     print(result.stdout)
     print(result.stderr)
     return result
+
+
+def get_container_ids(name: str, include_stopped: bool = False) -> List[str]:
+    """
+    Return IDs of Docker containers whose name contains the given string.
+    Only running containers are returned unless include_stopped is True.
+    """
+    all_flag = "-a " if include_stopped else ""
+    cmd = f"docker ps {all_flag}-q --filter name={name}"
+    return run_cmd(cmd).stdout.split()
+
+
+def get_network_ids(name: str) -> List[str]:
+    """Return IDs of Docker networks whose name contains the given string."""
+    return run_cmd(f"docker network ls -q --filter name={name}").stdout.split()
