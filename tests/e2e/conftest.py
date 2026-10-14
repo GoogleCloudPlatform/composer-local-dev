@@ -85,6 +85,11 @@ def env_name() -> str:
 @pytest.fixture(autouse=True)
 def e2e_teardown():
     yield
+    remove_containers()
+    remove_networks()
+
+
+def remove_containers():
     containers = run_cmd(
         "docker ps -a -q --filter=name=composer-local-dev-"
     ).stdout.strip()
@@ -94,6 +99,22 @@ def e2e_teardown():
     for container_id in containers.split():
         run_cmd(f"docker stop {container_id}")
         run_cmd(f"docker rm {container_id}")
+
+
+def remove_networks():
+    """
+    Remove networks left behind by the tests. Each environment creates its own
+    network and Docker's address pool can be small, so orphaned networks make
+    subsequent `start` commands fail.
+    """
+    networks = run_cmd(
+        "docker network ls -q --filter=name=composer-local-dev-network-"
+    ).stdout.strip()
+    if not networks:
+        print("No networks to remove.")
+        return
+    for network_id in networks.split():
+        run_cmd(f"docker network rm {network_id}")
 
 
 @pytest.fixture(autouse=True)
