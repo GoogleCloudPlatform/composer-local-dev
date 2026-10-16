@@ -1499,31 +1499,92 @@ class TestWaitForStart:
         default_env.wait_for_start()
 
 
+def get_db_container_mock(exec_results, status="running"):
+    container = mock.Mock()
+    container.status = status
+    container.exec_run = mock.Mock(side_effect=exec_results)
+    container.logs = mock.Mock(return_value=b"FATAL: database logs")
+    return container
+
+
+NOT_READY = (2, b"127.0.0.1:5432 - no response")
+READY = (0, b"127.0.0.1:5432 - accepting connections")
+
+
 class TestWaitForDbStart:
+    @pytest.fixture
+    def mocked_sleep(self):
+        with mock.patch("composer_local_dev.environment.time.sleep") as sleep:
+            yield sleep
+
+    def test_wait_for_db_start(self, mocked_sleep, default_env):
+        container = get_db_container_mock([READY])
+        default_env.get_container = mock.Mock(return_value=container)
+
+        default_env.wait_for_db_start()
+
+        container.exec_run.assert_called_once_with(
+            constants.DB_READY_CHECK_COMMAND
+        )
+        mocked_sleep.assert_not_called()
+        container.logs.assert_not_called()
+
+    def test_wait_for_db_start_retries_until_ready(
+        self, mocked_sleep, default_env
+    ):
+        container = get_db_container_mock([NOT_READY, NOT_READY, READY])
+        default_env.get_container = mock.Mock(return_value=container)
+
+        default_env.wait_for_db_start()
+
+        assert container.exec_run.call_count == 3
+        assert mocked_sleep.call_count == 2
+        mocked_sleep.assert_called_with(
+            constants.DB_READY_CHECK_INTERVAL_SECONDS
+        )
+
+    def test_wait_for_db_start_api_error_container_is_not_running(
+        self, mocked_sleep, default_env
+    ):
+        container = get_db_container_mock(
+            [docker_errors.APIError("container is not running"), READY]
+        )
+        default_env.get_container = mock.Mock(return_value=container)
+
+        default_env.wait_for_db_start()
+
+        assert container.exec_run.call_count == 2
+
     @mock.patch(
         "composer_local_dev.environment.time.time",
         side_effect=[1, 1 + constants.OPERATION_TIMEOUT_SECONDS],
     )
-    def test_wait_for_db_start_timeout(self, mocked_time, default_env):
-        container = mock.Mock()
-        container.status = "running"
-        container.logs = mock.Mock(return_value=[b"Log lines"])
+    def test_wait_for_db_start_timeout(
+        self, mocked_time, mocked_sleep, default_env
+    ):
+        container = get_db_container_mock([NOT_READY])
         default_env.get_container = mock.Mock(return_value=container)
+
         with pytest.raises(
             errors.EnvironmentStartTimeoutError,
             match=f"Environment did not start in {constants.OPERATION_TIMEOUT_SECONDS} seconds.",
         ):
             default_env.wait_for_db_start()
 
+        container.logs.assert_called_once_with(
+            tail=constants.DB_LOGS_TAIL_LINES
+        )
+
     @mock.patch(
         "composer_local_dev.environment.time.time",
         side_effect=[1, 121],
     )
-    def test_wait_for_db_start_custom_timeout(self, mocked_time, default_env):
-        container = mock.Mock()
-        container.status = "running"
-        container.logs = mock.Mock(return_value=[b"Log lines"])
+    def test_wait_for_db_start_custom_timeout(
+        self, mocked_time, mocked_sleep, default_env
+    ):
+        container = get_db_container_mock([NOT_READY])
         default_env.get_container = mock.Mock(return_value=container)
+
         with pytest.raises(
             errors.EnvironmentStartTimeoutError,
             match="Environment did not start in 120 seconds.",
@@ -1535,12 +1596,11 @@ class TestWaitForDbStart:
         side_effect=[10, 131],
     )
     def test_wait_for_db_start_with_passed_start_time(
-        self, mocked_time, default_env
+        self, mocked_time, mocked_sleep, default_env
     ):
-        container = mock.Mock()
-        container.status = "running"
-        container.logs = mock.Mock(return_value=[b"Log lines"])
+        container = get_db_container_mock([NOT_READY])
         default_env.get_container = mock.Mock(return_value=container)
+
         with pytest.raises(
             errors.EnvironmentStartTimeoutError,
             match="Environment did not start in 120 seconds.",
@@ -1551,28 +1611,43 @@ class TestWaitForDbStart:
         "composer_local_dev.environment.time.time",
         side_effect=[1, 1 + constants.OPERATION_TIMEOUT_SECONDS],
     )
-    def test_wait_for_db_start_timeout_disabled(self, mocked_time, default_env):
-        log_lines = [
-            b"Log lines",
-            b"database system is ready to accept connections",
-        ]
-        default_env.get_container = get_container_logs_mock(log_lines)
+    def test_wait_for_db_start_timeout_disabled(
+        self, mocked_time, mocked_sleep, default_env
+    ):
+        container = get_db_container_mock([NOT_READY, READY])
+        default_env.get_container = mock.Mock(return_value=container)
+
         default_env.wait_for_db_start(timeout_seconds=0)
 
-    def test_wait_for_db_start_failed(self, default_env):
-        default_env.get_container = get_container_logs_mock([], "not_running")
+        assert container.exec_run.call_count == 2
+
+    def test_wait_for_db_start_failed(self, mocked_sleep, default_env):
+        container = get_db_container_mock([READY], status="exited")
+        default_env.get_container = mock.Mock(return_value=container)
+
         with pytest.raises(
             errors.EnvironmentStartError,
             match=constants.ENVIRONMENT_FAILED_TO_START_ERROR,
         ):
             default_env.wait_for_db_start()
 
-    def test_wait_for_db_start(self, default_env):
-        log_lines = [b"Log lines"] * 10 + [
-            b"database system is ready to accept connections"
-        ]
-        default_env.get_container = get_container_logs_mock(log_lines)
-        default_env.wait_for_db_start()
+        container.exec_run.assert_not_called()
+        container.logs.assert_called_once_with(
+            tail=constants.DB_LOGS_TAIL_LINES
+        )
+
+    def test_wait_for_db_start_failed_without_logs(
+        self, mocked_sleep, default_env
+    ):
+        container = get_db_container_mock([READY], status="exited")
+        container.logs.side_effect = docker_errors.APIError("no logs")
+        default_env.get_container = mock.Mock(return_value=container)
+
+        with pytest.raises(
+            errors.EnvironmentStartError,
+            match=constants.ENVIRONMENT_FAILED_TO_START_ERROR,
+        ):
+            default_env.wait_for_db_start()
 
     def test_get_host_port(self, default_env):
         exp_port = 1234

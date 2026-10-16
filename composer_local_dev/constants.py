@@ -30,6 +30,21 @@ SERVER_ERROR_CODE = 500
 
 DEFAULT_DB_PORT = 25432
 
+# Checks that PostgreSQL accepts TCP connections inside the database container.
+# The temporary server used by the postgres image to initialize a new database
+# listens only on a Unix socket, so it does not pass this check.
+DB_READY_CHECK_COMMAND = [
+    "pg_isready",
+    "-h",
+    "127.0.0.1",
+    "-p",
+    "5432",
+    "-U",
+    "postgres",
+]
+DB_READY_CHECK_INTERVAL_SECONDS = 1
+DB_LOGS_TAIL_LINES = 50
+
 # podman volume name to store PostgreSQL data
 POSTGRES_DATA_VOLUME_NAME: str = "pg_data_volume"
 

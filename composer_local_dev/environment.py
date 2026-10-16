@@ -1131,27 +1131,63 @@ class Environment:
         timeout_seconds: Optional[int] = None,
         start_time: Optional[float] = None,
     ) -> None:
+        """
+        Waits until the database container accepts TCP connections.
+
+        On the first start the postgres image initializes the database using
+        a temporary server that listens only on a Unix socket. Checking a TCP
+        connection inside the container makes sure that the final server is
+        running before the Airflow container is started.
+        """
         db_start_time = time.time()
         start_time = start_time if start_time is not None else db_start_time
         with console.get_console().status("[bold green]Starting database..."):
-            self.assert_container_is_active(self.db_container_name)
-            for line in self.get_container(self.db_container_name).logs(
-                stream=True, timestamps=True
-            ):
-                line = line.decode("utf-8").strip()
-                console.get_console().print(line)
-                if "database system is ready to accept connections" in line:
-                    start_duration = time.time() - db_start_time
-                    LOG.info(
-                        "Database is started in %.2f seconds", start_duration
-                    )
-                    return
+            while True:
+                self.assert_db_container_is_active()
+                if self.is_db_accepting_connections():
+                    break
                 if timeout_occurred(start_time, timeout_seconds):
+                    self.print_db_logs()
                     raise errors.EnvironmentStartTimeoutError(
                         timeout_seconds or constants.OPERATION_TIMEOUT_SECONDS
                     )
-                self.assert_container_is_active(self.db_container_name)
-        raise errors.EnvironmentStartError()
+                time.sleep(constants.DB_READY_CHECK_INTERVAL_SECONDS)
+        LOG.info(
+            "Database is started in %.2f seconds", time.time() - db_start_time
+        )
+
+    def assert_db_container_is_active(self) -> None:
+        """Asserts the database container is active, printing its logs if not."""
+        try:
+            self.assert_container_is_active(self.db_container_name)
+        except errors.EnvironmentStartError:
+            self.print_db_logs()
+            raise
+
+    def is_db_accepting_connections(self) -> bool:
+        """Returns whether PostgreSQL accepts TCP connections in its container."""
+        container = self.get_container(self.db_container_name)
+        try:
+            # exec_run returns (exit_code, output). pg_isready reports the
+            # server status via its exit code (0 means accepting connections)
+            # and the output only repeats it as text, so it is not needed here.
+            exit_code, _ = container.exec_run(constants.DB_READY_CHECK_COMMAND)
+        except docker_errors.APIError as err:
+            LOG.debug("Database readiness check failed: %s", err)
+            return False
+        return exit_code == 0
+
+    def print_db_logs(self) -> None:
+        """Prints the last lines of the database container logs, if possible."""
+        try:
+            container = self.get_container(self.db_container_name)
+            logs = container.logs(tail=constants.DB_LOGS_TAIL_LINES)
+        except docker_errors.APIError as err:
+            LOG.debug("Could not get database logs: %s", err)
+            return
+        console.get_console().print(
+            logs.decode("utf-8", errors="replace"), markup=False
+        )
 
     def wait_for_start(
         self,
