@@ -79,6 +79,46 @@ install_editable_deps() {
   fi
 }
 
+install_certificates() {
+  local certs_dir="/home/airflow/certificates"
+  if [ ! -d "${certs_dir}" ]; then
+    echo "Certificates directory not found, skipping certificate installation."
+    return
+  fi
+
+  shopt -s nullglob nocaseglob
+  local cert_files=("${certs_dir}"/*.crt "${certs_dir}"/*.pem "${certs_dir}"/*.cer)
+  shopt -u nullglob nocaseglob
+
+  if [ ${#cert_files[@]} -eq 0 ]; then
+    echo "No certificates found in ${certs_dir}, skipping certificate installation."
+    return
+  fi
+
+  echo "Installing custom CA certificates from ${certs_dir}..."
+  local certifi_bundle=$(python3 -c "import certifi; print(certifi.where())" 2>/dev/null || true)
+
+  for cert in "${cert_files[@]}"; do
+    if [ -f "${cert}" ]; then
+      local filename=$(basename "${cert}")
+      local target_name="${filename}"
+      if [[ "${filename,,}" != *.crt ]]; then
+        target_name="${filename}.crt"
+      fi
+      local target="/usr/local/share/ca-certificates/${target_name}"
+      echo "Installing certificate: ${filename} -> ${target}"
+      sudo cp "${cert}" "${target}"
+      sudo chmod 0644 "${target}"
+      if [ -f "${certifi_bundle}" ]; then
+        sudo cat "${target}" | sudo tee -a "${certifi_bundle}" > /dev/null
+        echo "" | sudo tee -a "${certifi_bundle}" > /dev/null
+      fi
+    fi
+  done
+
+  sudo update-ca-certificates
+}
+
 init_airflow() {
 
   $run_as_user mkdir -p ${AIRFLOW__CORE__DAGS_FOLDER}
@@ -92,6 +132,7 @@ init_airflow() {
       $run_as_user /var/local/setup_python_command.sh
   fi
 
+  install_certificates
   install_airflow_deps
   install_editable_deps
 

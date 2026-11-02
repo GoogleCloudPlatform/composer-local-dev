@@ -87,6 +87,20 @@ DOCKER_REGISTRY_IMAGE_TAG = (
 AIRFLOW_HOME = "/home/airflow"
 ENTRYPOINT_PATH = f"{AIRFLOW_HOME}/entrypoint.sh"
 
+# Some Python libraries and CLI tools use their own certificate bundles by
+# default. These environment variables point them to the system CA bundle,
+# where custom user-configured certificates are installed on container startup.
+SYSTEM_CA_BUNDLE_PATH = "/etc/ssl/certs/ca-certificates.crt"
+CA_BUNDLE_ENV_VARS = (
+    "REQUESTS_CA_BUNDLE",
+    "SSL_CERT_FILE",
+    "CURL_CA_BUNDLE",
+    "PIP_CERT",
+    "CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE",
+    "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH",
+)
+SUPPORTED_CERTIFICATE_EXTENSIONS = (".crt", ".pem", ".cer")
+
 CREATE_MESSAGE_HINT = """
 Run following command to check how to create new environment:
   $ composer-dev create --help

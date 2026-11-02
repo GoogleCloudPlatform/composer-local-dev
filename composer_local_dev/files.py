@@ -241,6 +241,7 @@ def fix_line_endings(
     run: pathlib.Path,
     requirements: pathlib.Path,
     constraints: pathlib.Path,
+    certificates_dir: Optional[pathlib.Path] = None,
 ) -> None:
     """
     Fix windows line endings so the files created under Windows
@@ -250,6 +251,14 @@ def fix_line_endings(
     dos2unix_file(run)
     dos2unix_file(requirements)
     dos2unix_file(constraints)
+    if certificates_dir and certificates_dir.is_dir():
+        for cert_file in certificates_dir.iterdir():
+            if (
+                cert_file.is_file()
+                and cert_file.suffix.lower()
+                in constants.SUPPORTED_CERTIFICATE_EXTENSIONS
+            ):
+                dos2unix_file(cert_file)
 
 
 def dos2unix_file(path: pathlib.Path):

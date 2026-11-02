@@ -94,6 +94,9 @@ def get_image_mounts(
     if editable_dependencies:
         for i, dep in enumerate(editable_dependencies):
             mount_paths[dep] = f"editable_deps/{i}_{pathlib.Path(dep).name}"
+    certificates_path = env_path / "certificates"
+    if certificates_path.is_dir():
+        mount_paths[certificates_path] = "certificates"
     return [
         docker.types.Mount(
             source=str(source),
@@ -754,6 +757,10 @@ class Environment:
             f"/home/airflow/editable_deps/{i}_{pathlib.Path(dep).name}"
             for i, dep in enumerate(self.editable_dependencies)
         ]
+        ca_bundle_variables = {
+            var: constants.SYSTEM_CA_BUNDLE_PATH
+            for var in constants.CA_BUNDLE_ENV_VARS
+        }
         return {
             "AIRFLOW__CORE__DAGS_FOLDER": "/home/airflow/gcs/dags",
             "AIRFLOW__CORE__DATA_FOLDER": "/home/airflow/gcs/data",
@@ -780,6 +787,7 @@ class Environment:
             "GCP_PROJECT": self.project_id,
             "GOOGLE_CLOUD_PROJECT": self.project_id,
             "COMPOSER_EDITABLE_DEPENDENCIES": ":".join(editable_deps_paths),
+            **ca_bundle_variables,
             **default_db_variables,
             **self.get_environment_variables_for_image_version(),
         }
@@ -1338,6 +1346,7 @@ class Environment:
             run=self.run_file,
             requirements=self.requirements_file,
             constraints=self.constraints_file,
+            certificates_dir=self.env_dir_path / "certificates",
         )
 
         start_time = time.time()

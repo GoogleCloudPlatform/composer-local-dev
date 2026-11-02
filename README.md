@@ -627,6 +627,37 @@ installed in that environment:
 
 3. To apply the changes, [restart your local Airflow environment](#stop-or-restart-a-local-airflow-environments).
 
+### Install custom CA certificates
+
+If your network uses a corporate inspection proxy or internal services that
+require custom root CA certificates, you can configure your local Airflow
+environment to load and use the certificates. To do it, create a `certificates`
+directory inside the environment directory
+(`./composer/<local_environment_name>/certificates`) and place your PEM-encoded
+certificate files (`.crt`, `.pem`, or `.cer`) in it.
+
+When the environment starts, Composer Local Development CLI tool automatically
+mounts and installs the certificates into the container's system trust store
+(`/etc/ssl/certs/ca-certificates.crt`) and configures Python libraries
+(`requests`, `urllib3`, `aiohttp`, `httpx`, `google-auth`, `grpcio`), `pip`,
+`curl`, and `gcloud` to trust them before initializing Airflow components.
+
+If you use other tools or libraries that rely on their own certificate bundles
+and are not configured by default (for example, AWS CLI or `boto3`), point
+their CA bundle [environment variables](#configure-environment-variables) to
+`/etc/ssl/certs/ca-certificates.crt` in
+`./composer/<local_environment_name>/variables.env`:
+
+```bash
+AWS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
+```
+
+Both the `certificates` directory and the certificate files inside it are
+optional. If no certificates are present, certificate installation is skipped.
+
+To apply changes to your certificates,
+[restart your local Airflow environment](#stop-or-restart-a-local-airflow-environments).
+
 ### Switch to a different Cloud Composer image
 
 You can use any Cloud Composer 2 image with Composer Local Development CLI

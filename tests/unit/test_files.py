@@ -540,3 +540,70 @@ class TestFixLineEndings:
             mock.call(requirements),
             mock.call(constraints),
         ]
+
+    def test_fix_line_endings_with_certificates(self, tmp_path):
+        windows_string = b"-----BEGIN CERTIFICATE-----\r\nMIIB...\r\n-----END CERTIFICATE-----\r\n"
+        linux_string = (
+            b"-----BEGIN CERTIFICATE-----\nMIIB...\n-----END CERTIFICATE-----\n"
+        )
+        entrypoint = tmp_path / "entrypoint.sh"
+        run = tmp_path / "run.sh"
+        requirements = tmp_path / "requirements.txt"
+        constraints = tmp_path / "constraints.txt"
+        certs_dir = tmp_path / "certificates"
+        certs_dir.mkdir()
+        cert_crt = certs_dir / "corp.crt"
+        cert_pem = certs_dir / "corp.pem"
+        cert_cer = certs_dir / "corp.cer"
+        binary_der = certs_dir / "binary.der"
+
+        for f in (
+            entrypoint,
+            run,
+            requirements,
+            constraints,
+            cert_crt,
+            cert_pem,
+            cert_cer,
+            binary_der,
+        ):
+            f.write_bytes(windows_string)
+
+        files.fix_line_endings(
+            entrypoint=entrypoint,
+            run=run,
+            requirements=requirements,
+            constraints=constraints,
+            certificates_dir=certs_dir,
+        )
+
+        for f in (
+            entrypoint,
+            run,
+            requirements,
+            constraints,
+            cert_crt,
+            cert_pem,
+            cert_cer,
+        ):
+            assert f.read_bytes() == linux_string
+        assert binary_der.read_bytes() == windows_string
+
+    def test_fix_line_endings_missing_certificates_dir(self, tmp_path):
+        entrypoint = tmp_path / "entrypoint.sh"
+        run = tmp_path / "run.sh"
+        requirements = tmp_path / "requirements.txt"
+        constraints = tmp_path / "constraints.txt"
+        for f in (entrypoint, run, requirements, constraints):
+            f.write_bytes(b"line\r\n")
+
+        files.fix_line_endings(
+            entrypoint=entrypoint,
+            run=run,
+            requirements=requirements,
+            constraints=constraints,
+            certificates_dir=tmp_path / "nonexistent_certificates",
+        )
+
+        for f in (entrypoint, run, requirements, constraints):
+            assert f.read_bytes() == b"line\n"

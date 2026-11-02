@@ -788,6 +788,12 @@ class TestEnvironment:
             f"extra__google_cloud_platform__scope="
             f"https://www.googleapis.com/auth/cloud-platform",
             "COMPOSER_EDITABLE_DEPENDENCIES": "",
+            "REQUESTS_CA_BUNDLE": constants.SYSTEM_CA_BUNDLE_PATH,
+            "SSL_CERT_FILE": constants.SYSTEM_CA_BUNDLE_PATH,
+            "CURL_CA_BUNDLE": constants.SYSTEM_CA_BUNDLE_PATH,
+            "PIP_CERT": constants.SYSTEM_CA_BUNDLE_PATH,
+            "CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE": constants.SYSTEM_CA_BUNDLE_PATH,
+            "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH": constants.SYSTEM_CA_BUNDLE_PATH,
             "PGDATA": "/var/lib/postgresql/data/pgdata",
             "POSTGRES_USER": "postgres",
             "POSTGRES_PASSWORD": "airflow",
@@ -854,6 +860,12 @@ class TestEnvironment:
             f"extra__google_cloud_platform__scope="
             f"https://www.googleapis.com/auth/cloud-platform",
             "COMPOSER_EDITABLE_DEPENDENCIES": "",
+            "REQUESTS_CA_BUNDLE": constants.SYSTEM_CA_BUNDLE_PATH,
+            "SSL_CERT_FILE": constants.SYSTEM_CA_BUNDLE_PATH,
+            "CURL_CA_BUNDLE": constants.SYSTEM_CA_BUNDLE_PATH,
+            "PIP_CERT": constants.SYSTEM_CA_BUNDLE_PATH,
+            "CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE": constants.SYSTEM_CA_BUNDLE_PATH,
+            "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH": constants.SYSTEM_CA_BUNDLE_PATH,
             "PGDATA": "/var/lib/postgresql/data/pgdata",
             "POSTGRES_USER": "postgres",
             "POSTGRES_PASSWORD": "airflow",
@@ -1527,6 +1539,12 @@ class TestEnvironment:
             "extra__google_cloud_platform__scope="
             "https://www.googleapis.com/auth/cloud-platform",
             "COMPOSER_EDITABLE_DEPENDENCIES": "",
+            "REQUESTS_CA_BUNDLE": constants.SYSTEM_CA_BUNDLE_PATH,
+            "SSL_CERT_FILE": constants.SYSTEM_CA_BUNDLE_PATH,
+            "CURL_CA_BUNDLE": constants.SYSTEM_CA_BUNDLE_PATH,
+            "PIP_CERT": constants.SYSTEM_CA_BUNDLE_PATH,
+            "CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE": constants.SYSTEM_CA_BUNDLE_PATH,
+            "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH": constants.SYSTEM_CA_BUNDLE_PATH,
             **db_vars,
             **extra_vars,
         }
@@ -1588,6 +1606,12 @@ class TestEnvironment:
             "extra__google_cloud_platform__scope="
             "https://www.googleapis.com/auth/cloud-platform",
             "COMPOSER_EDITABLE_DEPENDENCIES": "",
+            "REQUESTS_CA_BUNDLE": constants.SYSTEM_CA_BUNDLE_PATH,
+            "SSL_CERT_FILE": constants.SYSTEM_CA_BUNDLE_PATH,
+            "CURL_CA_BUNDLE": constants.SYSTEM_CA_BUNDLE_PATH,
+            "PIP_CERT": constants.SYSTEM_CA_BUNDLE_PATH,
+            "CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE": constants.SYSTEM_CA_BUNDLE_PATH,
+            "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH": constants.SYSTEM_CA_BUNDLE_PATH,
             **db_vars,
             **extra_vars,
         }
@@ -2127,6 +2151,27 @@ def test_get_image_mounts_with_custom_data_path(mocked_mount):
             type="bind",
         )
         not in mocked_mount.mock_calls
+    )
+
+
+@mock.patch("composer_local_dev.environment.docker.types.Mount", autospec=True)
+def test_get_image_mounts_with_certificates(mocked_mount, tmp_path):
+    certs_dir = tmp_path / "certificates"
+    certs_dir.mkdir()
+    requirements = tmp_path / "requirements.txt"
+    environment.get_image_mounts(
+        tmp_path,
+        "path/to/dags",
+        "path/to/plugins",
+        "config/path",
+        "/kube",
+        requirements,
+        {},
+    )
+    mocked_mount.assert_any_call(
+        source=str(certs_dir),
+        target="/home/airflow/certificates",
+        type="bind",
     )
 
 
