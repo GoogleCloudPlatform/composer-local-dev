@@ -748,7 +748,7 @@ class TestEnvironment:
     @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
     @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
     @mock.patch("composer_local_dev.environment.get_image_mounts")
-    def test_create_docker_container(
+    def test_create_airflow_container(
         self,
         mocked_mounts,
         mocked_resolve_kube_config_path,
@@ -757,7 +757,7 @@ class TestEnvironment:
     ):
         mocked_resolve_kube_config_path.return_value = mock.Mock()
         mocked_resolve_gcloud_config_path.return_value = mock.Mock()
-        default_env.create_docker_container()
+        default_env.create_airflow_container()
         ports = {
             f"8080/tcp": default_env.port,
         }
@@ -810,7 +810,7 @@ class TestEnvironment:
     @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
     @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
     @mock.patch("composer_local_dev.environment.get_image_mounts")
-    def test_create_docker_container_with_custom_limits(
+    def test_create_airflow_container_with_custom_limits(
         self,
         mocked_mounts,
         mocked_resolve_kube_config_path,
@@ -823,7 +823,7 @@ class TestEnvironment:
         custom_cpu_count = 4
         default_env.container_memory_limit = custom_mem_limit
         default_env.container_cpu_count = custom_cpu_count
-        default_env.create_docker_container()
+        default_env.create_airflow_container()
         ports = {
             f"8080/tcp": default_env.port,
         }
@@ -876,7 +876,7 @@ class TestEnvironment:
     @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
     @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
     @mock.patch("composer_local_dev.environment.get_image_mounts")
-    def test_create_db_docker_container(
+    def test_create_db_container(
         self,
         mocked_mounts,
         mocked_resolve_kube_config_path,
@@ -885,7 +885,7 @@ class TestEnvironment:
     ):
         mocked_resolve_kube_config_path.return_value = mock.Mock()
         mocked_resolve_gcloud_config_path.return_value = mock.Mock()
-        default_env_postgresql.create_db_docker_container()
+        default_env_postgresql.create_db_container()
         ports = {
             f"5432/tcp": 25432,
         }
@@ -896,6 +896,7 @@ class TestEnvironment:
             "POSTGRES_DB": "airflow",
             "AIRFLOW__DATABASE__SQL_ALCHEMY_CONN": "postgresql+psycopg2://postgres:airflow@composer-local-dev-db-my_env:5432/airflow",
         }
+        default_env_postgresql.docker_client.images.pull.assert_not_called()
         default_env_postgresql.docker_client.containers.create.assert_called_with(
             image=default_env_postgresql.db_image_tag,
             name="composer-local-dev-db-my_env",
@@ -935,17 +936,17 @@ class TestEnvironment:
             default_env.get_container.side_effect = (
                 errors.EnvironmentNotRunningError()
             )
-        default_env.create_docker_container = mock.Mock()
-        default_env.create_db_docker_container = mock.Mock()
+        default_env.create_airflow_container = mock.Mock()
+        default_env.create_db_container = mock.Mock()
         default_env.wait_for_start = mock.Mock()
         default_env.wait_for_db_start = mock.Mock()
         default_env.start()
         default_env.assert_requirements_exist.assert_called_once()
         # do not create container if it exists
-        assert default_env.create_docker_container.call_count == int(
+        assert default_env.create_airflow_container.call_count == int(
             create_container
         )
-        assert default_env.create_db_docker_container.call_count == int(
+        assert default_env.create_db_container.call_count == int(
             create_container
         )
         default_env.wait_for_start.assert_called_once()
@@ -983,8 +984,8 @@ class TestEnvironment:
             default_env.get_container.side_effect = (
                 errors.EnvironmentNotRunningError()
             )
-        default_env.create_docker_container = mock.Mock()
-        default_env.create_db_docker_container = mock.Mock()
+        default_env.create_airflow_container = mock.Mock()
+        default_env.create_db_container = mock.Mock()
         default_env.wait_for_start = mock.Mock()
         default_env.wait_for_db_start = mock.Mock()
 
@@ -1022,8 +1023,8 @@ class TestEnvironment:
         default_env.get_container = mock.Mock(
             side_effect=errors.EnvironmentNotRunningError()
         )
-        default_env.create_docker_container = mock.Mock()
-        default_env.create_db_docker_container = mock.Mock()
+        default_env.create_airflow_container = mock.Mock()
+        default_env.create_db_container = mock.Mock()
         default_env.wait_for_start = mock.Mock()
         default_env.wait_for_db_start = mock.Mock()
         default_env.is_database_sqlite3 = False
@@ -1178,7 +1179,7 @@ class TestEnvironment:
 
     @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
     @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
-    def test_create_docker_container_duplicate(
+    def test_create_airflow_container_duplicate(
         self,
         mocked_resolve_kube_config_path,
         mocked_resolve_gcloud_config_path,
@@ -1198,11 +1199,11 @@ class TestEnvironment:
             "is already running. "
             "Stop or restart it if you want to run it.",
         ):
-            default_env.create_docker_container()
+            default_env.create_airflow_container()
 
     @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
     @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
-    def test_create_docker_container_mount_permission(
+    def test_create_airflow_container_mount_permission(
         self,
         mocked_resolve_kube_config_path,
         mocked_resolve_gcloud_config_path,
@@ -1224,7 +1225,7 @@ class TestEnvironment:
         )
 
         with pytest.raises(errors.EnvironmentStartError) as err:
-            default_env.create_docker_container()
+            default_env.create_airflow_container()
         assert (
             constants.DOCKER_PERMISSION_ERROR_HINT.format(
                 docs_faq_url=constants.COMPOSER_FAQ_MOUNTING_LINK
@@ -1234,7 +1235,7 @@ class TestEnvironment:
 
     @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
     @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
-    def test_create_docker_container_pull_not_existing_image(
+    def test_create_airflow_container_pull_not_existing_image(
         self,
         mocked_resolve_kube_config_path,
         mocked_resolve_gcloud_config_path,
@@ -1253,8 +1254,116 @@ class TestEnvironment:
             side_effect=side_effect
         )
         default_env.pull_image = mock.Mock()
-        default_env.create_docker_container()
+        default_env.create_airflow_container()
         default_env.pull_image.assert_called_once()
+
+    @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
+    @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
+    @mock.patch("composer_local_dev.environment.get_image_mounts")
+    def test_create_airflow_container_error_after_pull(
+        self,
+        mocked_mounts,
+        mocked_resolve_kube_config_path,
+        mocked_resolve_gcloud_config_path,
+        default_env,
+    ):
+        mocked_resolve_kube_config_path.return_value = mock.Mock()
+        mocked_resolve_gcloud_config_path.return_value = mock.Mock()
+        not_found_response = mock.Mock()
+        not_found_response.status_code = 404
+        server_error_response = mock.Mock()
+        server_error_response.status_code = constants.SERVER_ERROR_CODE
+        default_env.docker_client.containers.create = mock.Mock(
+            side_effect=[
+                docker_errors.ImageNotFound("", response=not_found_response),
+                docker_errors.APIError("", response=server_error_response),
+            ]
+        )
+        default_env.pull_image = mock.Mock()
+        with pytest.raises(
+            errors.EnvironmentStartError,
+            match="Failed to create container with an error",
+        ):
+            default_env.create_airflow_container()
+        default_env.pull_image.assert_called_once()
+
+    @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
+    @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
+    @mock.patch("composer_local_dev.environment.get_image_mounts")
+    def test_create_db_container_pull_not_existing_image(
+        self,
+        mocked_mounts,
+        mocked_resolve_kube_config_path,
+        mocked_resolve_gcloud_config_path,
+        default_env_postgresql,
+    ):
+        mocked_resolve_kube_config_path.return_value = mock.Mock()
+        mocked_resolve_gcloud_config_path.return_value = mock.Mock()
+        response_mock = mock.Mock()
+        response_mock.status_code = 404
+        expected_container = mock.Mock()
+        default_env_postgresql.docker_client.containers.create = mock.Mock(
+            side_effect=[
+                docker_errors.ImageNotFound("", response=response_mock),
+                expected_container,
+            ]
+        )
+        default_env_postgresql.pull_db_image = mock.Mock()
+        container = default_env_postgresql.create_db_container()
+        default_env_postgresql.pull_db_image.assert_called_once()
+        assert (
+            default_env_postgresql.docker_client.containers.create.call_count
+            == 2
+        )
+        assert container is expected_container
+
+    @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
+    @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
+    @mock.patch("composer_local_dev.environment.get_image_mounts")
+    def test_create_db_container_error_after_pull(
+        self,
+        mocked_mounts,
+        mocked_resolve_kube_config_path,
+        mocked_resolve_gcloud_config_path,
+        default_env_postgresql,
+    ):
+        mocked_resolve_kube_config_path.return_value = mock.Mock()
+        mocked_resolve_gcloud_config_path.return_value = mock.Mock()
+        not_found_response = mock.Mock()
+        not_found_response.status_code = 404
+        server_error_response = mock.Mock()
+        server_error_response.status_code = constants.SERVER_ERROR_CODE
+        default_env_postgresql.docker_client.containers.create = mock.Mock(
+            side_effect=[
+                docker_errors.ImageNotFound("", response=not_found_response),
+                docker_errors.APIError("", response=server_error_response),
+            ]
+        )
+        default_env_postgresql.pull_db_image = mock.Mock()
+        with pytest.raises(
+            errors.EnvironmentStartError,
+            match="Failed to create container for database with an error",
+        ):
+            default_env_postgresql.create_db_container()
+        default_env_postgresql.pull_db_image.assert_called_once()
+
+    def test_pull_db_image(self, default_env_postgresql):
+        default_env_postgresql.pull_db_image()
+        default_env_postgresql.docker_client.images.pull.assert_called_once_with(
+            default_env_postgresql.db_image_tag
+        )
+
+    def test_pull_db_image_error(self, default_env_postgresql):
+        response_mock = mock.Mock()
+        response_mock.status_code = 404
+        default_env_postgresql.docker_client.images.pull = mock.Mock(
+            side_effect=docker_errors.ImageNotFound("", response=response_mock)
+        )
+        with pytest.raises(
+            errors.ImageNotFoundError,
+            match=re.escape(default_env_postgresql.db_image_tag),
+        ):
+            default_env_postgresql.pull_db_image()
 
     @mock.patch("composer_local_dev.files.assert_data_path_exists")
     @mock.patch("composer_local_dev.files.assert_dag_path_exists")

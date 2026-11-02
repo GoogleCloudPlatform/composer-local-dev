@@ -880,9 +880,10 @@ class Environment:
                 raise errors.EnvironmentAlreadyRunningError(self.name) from None
             raise
 
-    def create_docker_container(self):
-        """Creates docker container.
+    def create_airflow_container(self):
+        """Creates a container with the Airflow components.
 
+        The Airflow image is pulled only if it is not available locally.
         Raises when docker container with the same name already exists.
         """
         LOG.debug("Creating container")
@@ -929,47 +930,38 @@ class Environment:
         cpu_count = (
             self.container_cpu_count or constants.DOCKER_CONTAINER_CPU_COUNT
         )
+        container_kwargs = {
+            "image": self.image_tag,
+            "name": self.container_name,
+            "entrypoint": entrypoint,
+            "environment": env_vars,
+            "mounts": mounts,
+            "ports": ports,
+            "mem_limit": memory_limit,
+            "cpu_count": cpu_count,
+            "detach": True,
+            "extra_hosts": {"host.docker.internal": "host-gateway"},
+        }
         try:
-            container = self.create_container(
-                image=self.image_tag,
-                name=self.container_name,
-                entrypoint=entrypoint,
-                environment=env_vars,
-                mounts=mounts,
-                ports=ports,
-                mem_limit=memory_limit,
-                cpu_count=cpu_count,
-                detach=True,
-                extra_hosts={"host.docker.internal": "host-gateway"},
-            )
-        except docker_errors.ImageNotFound:
-            LOG.debug(
-                "Failed to create container with ImageNotFound error. "
-                "Pulling the image..."
-            )
-            self.pull_image()
-
-            # WORKAROUND: Podman WSL2 suffers from memory inflation and leaks
-            # during heavy SDK operations.
-            # Closing client triggers immediate garbage collection of the underlying connection pools,
-            # this prevent Out-Of-Memory threshold.
-            if utils.is_podman_windows(self.docker_client):
-                self.docker_client = utils.restart_docker_client(
-                    self.docker_client
+            try:
+                container = self.create_container(**container_kwargs)
+            except docker_errors.ImageNotFound:
+                LOG.debug(
+                    "Failed to create container with ImageNotFound error. "
+                    "Pulling the image..."
                 )
+                self.pull_image()
 
-            container = self.create_container(
-                image=self.image_tag,
-                name=self.container_name,
-                entrypoint=entrypoint,
-                environment=env_vars,
-                mounts=mounts,
-                ports=ports,
-                mem_limit=memory_limit,
-                cpu_count=cpu_count,
-                detach=True,
-                extra_hosts={"host.docker.internal": "host-gateway"},
-            )
+                # WORKAROUND: Podman WSL2 suffers from memory inflation and leaks
+                # during heavy SDK operations.
+                # Closing client triggers immediate garbage collection of the underlying connection pools,
+                # this prevent Out-Of-Memory threshold.
+                if utils.is_podman_windows(self.docker_client):
+                    self.docker_client = utils.restart_docker_client(
+                        self.docker_client
+                    )
+
+                container = self.create_container(**container_kwargs)
         except docker_errors.APIError as err:
             error = f"Failed to create container with an error: {err}"
             if is_mount_permission_error(err):
@@ -981,9 +973,10 @@ class Environment:
         copy_to_container(container, self.run_file)
         return container
 
-    def create_db_docker_container(self):
+    def create_db_container(self):
         """Creates docker container for database.
 
+        The database image is pulled only if it is not available locally.
         Raises when docker container with the same name already exists.
         """
         db_extras = self.database_extras
@@ -1011,20 +1004,27 @@ class Environment:
         db_ports = db_extras["ports"]
         memory_limit = constants.DOCKER_CONTAINER_MEMORY_LIMIT
 
-        self.docker_client.images.pull(self.db_image_tag)
         LOG.info("DB_VARS")
         LOG.info(db_vars)
+        container_kwargs = {
+            "image": self.db_image_tag,
+            "name": self.db_container_name,
+            "environment": db_vars,
+            "mounts": mounts,
+            "ports": db_ports,
+            "mem_limit": memory_limit,
+            "detach": True,
+        }
         try:
-            container = self.create_container(
-                image=self.db_image_tag,
-                name=self.db_container_name,
-                environment=db_vars,
-                mounts=mounts,
-                ports=db_ports,
-                mem_limit=memory_limit,
-                detach=True,
-            )
-            return container
+            try:
+                return self.create_container(**container_kwargs)
+            except docker_errors.ImageNotFound:
+                LOG.debug(
+                    "Failed to create database container with ImageNotFound "
+                    "error. Pulling the database image..."
+                )
+                self.pull_db_image()
+                return self.create_container(**container_kwargs)
         except docker_errors.APIError as err:
             error = (
                 f"Failed to create container for database with an error: {err}"
@@ -1237,9 +1237,9 @@ class Environment:
             if (
                 container_name == self.container_name
             ):  # if the given container name is the main container
-                return self.create_docker_container()
+                return self.create_airflow_container()
             else:  # if the given container name is db container
-                return self.create_db_docker_container()
+                return self.create_db_container()
 
     def start_container(
         self, container_name: str = None, assert_not_running=True
