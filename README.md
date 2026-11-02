@@ -541,6 +541,92 @@ optional extras and version specifiers.
 
 To apply the changes, [restart your local Airflow environment](#stop-or-restart-a-local-airflow-environments).
 
+### Pin versions of PyPI package dependencies
+
+To control which versions of PyPI packages, including transitive
+dependencies, are installed in your local Airflow environment, add
+[pip constraints][14] to the `constraints.txt` file in the environment
+directory: `./composer/<local_environment_name>/constraints.txt`.
+This lets you pin dependencies used during development to the versions used in
+your Cloud Composer environment, which lets you catch dependency-related
+problems before they are deployed.
+
+Constraints only limit the versions of packages that are installed because
+they are listed in `requirements.txt` (or are their dependencies) or are
+local packages passed with the `--editable-dependencies` option. Packages
+listed only in `constraints.txt` aren't installed. If the file is empty, it
+has no effect.
+
+For example, to pin the version of a transitive dependency, create a
+`./composer/<local_environment_name>/constraints.txt` file with the following
+contents:
+
+```bash
+urllib3==2.2.3
+```
+
+Each constraint must be a package name with a version specifier. Pip doesn't
+accept extras (for example, `package[extra]`) or editable (`-e`) entries in
+constraints files.
+
+The `constraints.txt` file is created when you create a local Airflow
+environment. For environments created with an earlier version of Composer
+Local Development CLI tool, the file is created when the environment starts,
+but constraints are applied only after you
+[restart the environment](#stop-or-restart-a-local-airflow-environments).
+
+Make sure that constraints don't conflict with the Airflow version and
+packages preinstalled in the Cloud Composer image. Otherwise, the
+installation of PyPI packages fails when the environment starts.
+
+To apply the changes, [restart your local Airflow environment](#stop-or-restart-a-local-airflow-environments).
+
+To use the same versions of all packages as in your Cloud Composer environment,
+see
+[Use PyPI package versions from a Cloud Composer environment](#use-pypi-package-versions-from-a-cloud-composer-environment).
+
+### Use PyPI package versions from a Cloud Composer environment
+
+The `requirements.txt` file usually doesn't pin exact versions of all
+packages. Requirements can have no version specifier or a version range, and
+dependencies of the listed packages (transitive dependencies) aren't listed at
+all. Pip resolves these versions when it installs the packages and picks the
+latest versions that match the requirements at that moment. Because of this,
+even if your local Airflow environment uses the same `requirements.txt` as your
+Cloud Composer environment, the installed versions might differ, because
+packages were installed at different times.
+
+To install the same versions of packages as in your Cloud Composer
+environment, create a constraints file with the exact versions of all packages
+installed in that environment:
+
+1. Make sure that your local Airflow environment uses the same image version
+    as your Cloud Composer environment. Otherwise, the constraints might
+    conflict with packages preinstalled in the image.
+
+2. List packages installed in your Cloud Composer environment by using the
+    [`gcloud composer environments list-packages`][15] command, and save them
+    in the `name==version` format to the `constraints.txt` file of your local
+    Airflow environment:
+
+    ```bash
+    gcloud composer environments list-packages ENVIRONMENT_NAME \
+        --location LOCATION \
+        --project PROJECT_ID \
+        | tail -n +3 | awk '{print $1 "==" $2}' \
+        > ./composer/LOCAL_ENVIRONMENT_NAME/constraints.txt
+    ```
+
+    Replace:
+
+    - `ENVIRONMENT_NAME` with the name of the Cloud Composer environment.
+    - `LOCATION` with the region where the Cloud Composer environment is
+        located.
+    - `PROJECT_ID` with the [Project ID][4].
+    - `LOCAL_ENVIRONMENT_NAME` with the name of the local Airflow environment.
+
+3. To apply the changes, [restart your local Airflow environment](#stop-or-restart-a-local-airflow-environments).
+
 ### Switch to a different Cloud Composer image
 
 You can use any Cloud Composer 2 image with Composer Local Development CLI
@@ -880,3 +966,5 @@ You can use one of the following solutions:
 [11]: https://cloud.google.com/composer/docs/composer-2/upgrade-environments
 [12]: https://www.python.org/dev/peps/pep-0508/#grammar
 [13]: https://docs.astral.sh/uv/getting-started/installation/
+[14]: https://pip.pypa.io/en/stable/user_guide/#constraints-files
+[15]: https://docs.cloud.google.com/sdk/gcloud/reference/composer/environments/list-packages

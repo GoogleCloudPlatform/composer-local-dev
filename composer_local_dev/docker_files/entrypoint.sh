@@ -40,7 +40,13 @@ install_airflow_deps() {
     ${run_as_user} cp composer_requirements.txt requirements_with_airflow_version.txt
     ${run_as_user} bash -c "echo \"\" >> requirements_with_airflow_version.txt"
     ${run_as_user} bash -c "echo \"apache-airflow==${version}\" >> requirements_with_airflow_version.txt"
-    sudo -E pip3 install -r requirements_with_airflow_version.txt
+    # An empty constraints file has no effect on package installation.
+    local constraints_args=()
+    if [ -s composer_constraints.txt ]; then
+      echo "Using pip constraints"
+      constraints_args=(-c composer_constraints.txt)
+    fi
+    sudo -E pip3 install -r requirements_with_airflow_version.txt "${constraints_args[@]}"
     sudo pip3 check
   fi
 }
@@ -48,6 +54,12 @@ install_airflow_deps() {
 install_editable_deps() {
   if [ -n "${COMPOSER_EDITABLE_DEPENDENCIES}" ]; then
     echo "Installing editable dependencies..."
+    # An empty constraints file has no effect on package installation.
+    local constraints_args=()
+    if [ -s composer_constraints.txt ]; then
+      echo "Using pip constraints"
+      constraints_args=(-c composer_constraints.txt)
+    fi
     local old_ifs="$IFS"
     IFS=':'
     for dep in ${COMPOSER_EDITABLE_DEPENDENCIES}; do
@@ -55,9 +67,9 @@ install_editable_deps() {
       if [ -d "${dep}" ]; then
         echo "Installing editable dependency: ${dep}"
         if $run_as_user [ -w "${dep}" ]; then
-          $run_as_user pip3 install --user -e "${dep}"
+          $run_as_user pip3 install --user -e "${dep}" "${constraints_args[@]}"
         else
-          sudo -E pip3 install -e "${dep}"
+          sudo -E pip3 install -e "${dep}" "${constraints_args[@]}"
         fi
       else
         echo "Editable dependency path not found: ${dep}"

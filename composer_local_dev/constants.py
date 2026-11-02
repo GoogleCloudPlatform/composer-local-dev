@@ -100,6 +100,7 @@ $ composer-dev start {env_name}
 You can modify generated files to change your environment settings. 
 Common settings are defined in {config_path}.
 PyPi extra packages are listed in {requirements_path}.
+Optional pip constraints for PyPi packages can be put in {constraints_path}.
 Airflow overrides and environment variables are stored in {env_variables_path}.
 
 You can put your plugins and data to plugins and data directories 

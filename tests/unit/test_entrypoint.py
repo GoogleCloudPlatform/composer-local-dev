@@ -17,6 +17,7 @@ import pathlib
 import shlex
 import subprocess
 import textwrap
+from typing import Optional
 
 import pytest
 
@@ -33,7 +34,9 @@ def _write_executable(path: pathlib.Path, contents: str) -> None:
     path.chmod(0o755)
 
 
-def _run_install_airflow_deps(tmp_path: pathlib.Path) -> pathlib.Path:
+def _run_entrypoint_function(
+    tmp_path: pathlib.Path, function: str, extra_env: Optional[dict] = None
+) -> pathlib.Path:
     command_log = tmp_path / "commands.log"
     run_as_user = tmp_path / "run_as_user.sh"
     bin_dir = tmp_path / "bin"
@@ -59,6 +62,15 @@ def _run_install_airflow_deps(tmp_path: pathlib.Path) -> pathlib.Path:
         exit 0
         """,
     )
+    # Never run the real pip in tests.
+    _write_executable(
+        bin_dir / "pip3",
+        f"""\
+        #!/bin/sh
+        printf 'pip3:%s\\n' "$*" >> {shlex.quote(str(command_log))}
+        exit 0
+        """,
+    )
 
     entrypoint = ENTRYPOINT.read_text(encoding="utf-8")
     function_defs = entrypoint.rsplit('\nmain "$@"', maxsplit=1)[0]
@@ -66,14 +78,19 @@ def _run_install_airflow_deps(tmp_path: pathlib.Path) -> pathlib.Path:
         [
             function_defs,
             f"run_as_user={shlex.quote(str(run_as_user))}",
-            "install_airflow_deps",
+            function,
         ]
     )
 
     env = os.environ.copy()
     env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
+    env.update(extra_env or {})
     subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, check=True)
     return command_log
+
+
+def _run_install_airflow_deps(tmp_path: pathlib.Path) -> pathlib.Path:
+    return _run_entrypoint_function(tmp_path, "install_airflow_deps")
 
 
 def test_install_airflow_deps_writes_requirements_as_run_user(tmp_path):
@@ -145,3 +162,68 @@ def test_install_airflow_deps_overwrites_existing_requirements_with_airflow_vers
         "run_as_user:cp composer_requirements.txt "
         "requirements_with_airflow_version.txt"
     ) in commands
+
+
+def _setup_constraints(tmp_path: pathlib.Path, setup: str) -> bool:
+    """Prepares composer_constraints.txt; returns whether it should be used."""
+    constraints = tmp_path / "composer_constraints.txt"
+    if setup == "empty":
+        constraints.touch()
+    elif setup == "non_empty":
+        constraints.write_text("urllib3==2.2.3\n", encoding="utf-8")
+    return setup == "non_empty"
+
+
+@pytest.mark.parametrize(
+    "constraints_setup", ["non_existent", "empty", "non_empty"]
+)
+def test_install_airflow_deps_applies_constraints_only_when_not_empty(
+    tmp_path, constraints_setup
+):
+    (tmp_path / "composer_requirements.txt").write_text(
+        "requests==2.32.0\n", encoding="utf-8"
+    )
+    uses_constraints = _setup_constraints(tmp_path, constraints_setup)
+
+    command_log = _run_install_airflow_deps(tmp_path)
+
+    commands = command_log.read_text(encoding="utf-8").splitlines()
+    install_cmd = (
+        "sudo:-E pip3 install -r requirements_with_airflow_version.txt"
+    )
+    if uses_constraints:
+        install_cmd += " -c composer_constraints.txt"
+    assert install_cmd in commands
+
+
+def test_install_airflow_deps_noop_when_only_constraints_provided(tmp_path):
+    # Constraints alone don't install anything.
+    (tmp_path / "composer_requirements.txt").touch()
+    _setup_constraints(tmp_path, "non_empty")
+
+    command_log = _run_install_airflow_deps(tmp_path)
+
+    assert not command_log.exists()
+
+
+@pytest.mark.parametrize(
+    "constraints_setup", ["non_existent", "empty", "non_empty"]
+)
+def test_install_editable_deps_applies_constraints_only_when_not_empty(
+    tmp_path, constraints_setup
+):
+    dep = tmp_path / "my_pkg"
+    dep.mkdir()
+    uses_constraints = _setup_constraints(tmp_path, constraints_setup)
+
+    command_log = _run_entrypoint_function(
+        tmp_path,
+        "install_editable_deps",
+        {"COMPOSER_EDITABLE_DEPENDENCIES": str(dep)},
+    )
+
+    commands = command_log.read_text(encoding="utf-8").splitlines()
+    install_cmd = f"run_as_user:pip3 install --user -e {dep}"
+    if uses_constraints:
+        install_cmd += " -c composer_constraints.txt"
+    assert install_cmd in commands

@@ -200,6 +200,7 @@ def fix_file_permissions(
     entrypoint: pathlib.Path,
     run: pathlib.Path,
     requirements: pathlib.Path,
+    constraints: pathlib.Path,
     db_path: pathlib.Path,
 ) -> None:
     """
@@ -210,6 +211,8 @@ def fix_file_permissions(
         run: Script used to run commands as the right user. It needs to be executable.
         requirements: List of PyPi packages to be installed in the container.
         It needs to be readable by all users.
+        constraints: Pip constraints file used when installing PyPi packages.
+        It needs to be readable by all users.
         db_path: path to Airflow Sqlite database file or PostgreSQL data folder.
         It needs to be writeable.
     """
@@ -218,6 +221,7 @@ def fix_file_permissions(
     make_file_readable_and_executable(entrypoint)
     make_file_readable_and_executable(run)
     make_file_writeable(requirements)
+    make_file_writeable(constraints)
     if db_path.is_dir():
         make_file_readable_and_executable(db_path)
     else:
@@ -236,6 +240,7 @@ def fix_line_endings(
     entrypoint: pathlib.Path,
     run: pathlib.Path,
     requirements: pathlib.Path,
+    constraints: pathlib.Path,
 ) -> None:
     """
     Fix windows line endings so the files created under Windows
@@ -244,6 +249,7 @@ def fix_line_endings(
     dos2unix_file(entrypoint)
     dos2unix_file(run)
     dos2unix_file(requirements)
+    dos2unix_file(constraints)
 
 
 def dos2unix_file(path: pathlib.Path):

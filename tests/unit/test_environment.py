@@ -1365,6 +1365,86 @@ class TestEnvironment:
         ):
             default_env_postgresql.pull_db_image()
 
+    @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
+    @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
+    @mock.patch("composer_local_dev.environment.get_image_mounts")
+    def test_create_airflow_container_mounts_constraints(
+        self,
+        mocked_mounts,
+        mocked_resolve_kube_config_path,
+        mocked_resolve_gcloud_config_path,
+        default_env,
+    ):
+        default_env.create_airflow_container()
+        assert (
+            mocked_mounts.call_args.kwargs["constraints"]
+            == default_env.constraints_file
+        )
+
+    @pytest.mark.parametrize("existing_content", [None, "urllib3==2.2.3\n"])
+    @mock.patch("composer_local_dev.environment.assert_image_exists")
+    @mock.patch("composer_local_dev.environment.docker.from_env")
+    def test_create_writes_empty_constraints_file(
+        self, mocked_docker, mocked_assert, existing_content, tmp_path
+    ):
+        env_dir_path = tmp_path / "composer" / "my_env"
+        constraints = env_dir_path / "constraints.txt"
+        if existing_content is not None:
+            # Overwriting an existing environment resets its files.
+            env_dir_path.mkdir(parents=True)
+            constraints.write_text(existing_content)
+        env = environment.Environment(
+            env_dir_path=env_dir_path,
+            project_id="",
+            image_version="composer-2.0.8-airflow-2.2.3",
+            location="location",
+            dags_path=str(tmp_path / "dags"),
+        )
+        env.create()
+        assert env.constraints_file == constraints
+        assert constraints.is_file()
+        assert constraints.read_text() == ""
+
+    @mock.patch("composer_local_dev.files.assert_data_path_exists")
+    @mock.patch("composer_local_dev.files.assert_dag_path_exists")
+    @mock.patch("composer_local_dev.files.assert_plugins_path_exists")
+    @mock.patch("composer_local_dev.environment.assert_image_exists")
+    @mock.patch("composer_local_dev.environment.files.create_empty_file")
+    @mock.patch("composer_local_dev.environment.files.fix_file_permissions")
+    @mock.patch("composer_local_dev.environment.files.fix_line_endings")
+    def test_start_ensures_constraints_file(
+        self,
+        mocked_fix_line_endings,
+        mocked_fix_file_permissions,
+        mocked_create_empty_file,
+        mocked_assert_image_exists,
+        mocked_plugins_assert,
+        mocked_dag_assert,
+        mocked_data_assert,
+        default_env,
+    ):
+        default_env.assert_requirements_exist = mock.Mock()
+        default_env.create_database_files = mock.Mock()
+        default_env.start_container = mock.Mock()
+        default_env.ensure_container_is_attached_to_network = mock.Mock()
+        default_env.wait_for_db_start = mock.Mock()
+        default_env.wait_for_start = mock.Mock()
+
+        default_env.start()
+
+        # Missing file is created (older environments), existing one is kept.
+        mocked_create_empty_file.assert_called_once_with(
+            default_env.constraints_file, skip_if_exist=True
+        )
+        assert (
+            mocked_fix_file_permissions.call_args.kwargs["constraints"]
+            == default_env.constraints_file
+        )
+        assert (
+            mocked_fix_line_endings.call_args.kwargs["constraints"]
+            == default_env.constraints_file
+        )
+
     @mock.patch("composer_local_dev.files.assert_data_path_exists")
     @mock.patch("composer_local_dev.files.assert_dag_path_exists")
     @mock.patch("composer_local_dev.files.assert_plugins_path_exists")
@@ -1989,6 +2069,29 @@ def test_get_image_mounts_with_editable_dependencies(mocked_mount):
     )
     assert len(expected_mounts) == len(actual_mounts)
     mocked_mount.assert_has_calls(expected_mounts)
+
+
+@mock.patch("composer_local_dev.environment.docker.types.Mount", autospec=True)
+def test_get_image_mounts_with_constraints(mocked_mount):
+    path = pathlib.Path("path/dir")
+    constraints = path / "constraints.txt"
+    actual_mounts = environment.get_image_mounts(
+        path,
+        "path/to/dags",
+        "path/to/plugins",
+        "config/path",
+        None,
+        path / "requirements.txt",
+        {},
+        constraints=constraints,
+    )
+    # requirements, dags, plugins, data, gcloud config and constraints
+    assert len(actual_mounts) == 6
+    mocked_mount.assert_any_call(
+        source=str(constraints),
+        target="/home/airflow/composer_constraints.txt",
+        type="bind",
+    )
 
 
 @mock.patch("composer_local_dev.environment.docker.types.Mount", autospec=True)

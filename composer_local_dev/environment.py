@@ -60,6 +60,7 @@ def get_image_mounts(
     database_mounts: Dict[pathlib.Path, str],
     data_path: Optional[str] = None,
     editable_dependencies: Optional[List[str]] = None,
+    constraints: Optional[pathlib.Path] = None,
 ) -> List[docker.types.Mount]:
     """
     Return list of docker volumes to be mounted inside container.
@@ -71,6 +72,8 @@ def get_image_mounts(
      - environment airflow sqlite db file location
      - database_mounts which contains the path for database mounts
      - data_path which contains the path for data [Optional]
+     - constraints for pip constraints applied when installing python
+       packages [Optional]
     """
     # Backwards compatibility: when no explicit data_path is given, the data
     # directory lives inside the environment directory (the original behaviour).
@@ -86,6 +89,8 @@ def get_image_mounts(
     # Add kube_config_path only if it's provided
     if kube_config_path:
         mount_paths[kube_config_path] = ".kube/"
+    if constraints:
+        mount_paths[constraints] = "composer_constraints.txt"
     if editable_dependencies:
         for i, dep in enumerate(editable_dependencies):
             mount_paths[dep] = f"editable_deps/{i}_{pathlib.Path(dep).name}"
@@ -524,6 +529,7 @@ class Environment:
         self.entrypoint_file = DOCKER_FILES / "entrypoint.sh"
         self.run_file = DOCKER_FILES / "run_as_user.sh"
         self.requirements_file = self.env_dir_path / "requirements.txt"
+        self.constraints_file = self.env_dir_path / "constraints.txt"
         self.project_id = project_id
         self.image_version = image_version
         self.image_tag = get_docker_image_tag_from_image_version(image_version)
@@ -903,6 +909,7 @@ class Environment:
             db_mounts,
             data_path=self.data_path,
             editable_dependencies=self.editable_dependencies,
+            constraints=self.constraints_file,
         )
 
         if utils.is_podman_windows(self.docker_client):
@@ -995,6 +1002,7 @@ class Environment:
             db_mounts,
             data_path=self.data_path,
             editable_dependencies=self.editable_dependencies,
+            constraints=self.constraints_file,
         )
 
         if utils.is_podman_windows(self.docker_client):
@@ -1091,7 +1099,8 @@ class Environment:
 
         Directory with environment name will be created under `composer` path
         and environment configuration will be saved to config.json and
-        requirements.txt files.
+        requirements.txt files. An empty constraints.txt file is created for
+        optional pip constraints.
         """
         assert_image_is_supported(self.image_version)
         self.assert_valid_environment_options()
@@ -1104,6 +1113,7 @@ class Environment:
         self.create_database_files(skip_if_exist=False)
         self.write_environment_config_to_config_file()
         self.pypi_packages_to_requirements()
+        files.create_empty_file(self.constraints_file, skip_if_exist=False)
         self.environment_vars_to_env_file()
         console.get_console().print(
             constants.CREATE_MESSAGE.format(
@@ -1111,6 +1121,7 @@ class Environment:
                 env_name=self.name,
                 config_path=self.env_dir_path / "config.json",
                 requirements_path=self.env_dir_path / "requirements.txt",
+                constraints_path=self.constraints_file,
                 env_variables_path=self.env_dir_path / "variables.env",
                 dags_path=self.dags_path,
                 plugins_path=self.plugins_path,
@@ -1307,6 +1318,9 @@ class Environment:
         files.assert_data_path_exists(self.data_path)
 
         self.create_database_files()
+        # Backwards compatibility: environments created before constraints
+        # support don't have this file. It must exist to be bind-mounted.
+        files.create_empty_file(self.constraints_file, skip_if_exist=True)
         db_path = (
             self.airflow_db
             if self.is_database_sqlite3
@@ -1316,12 +1330,14 @@ class Environment:
             entrypoint=self.entrypoint_file,
             run=self.run_file,
             requirements=self.requirements_file,
+            constraints=self.constraints_file,
             db_path=db_path,
         )
         files.fix_line_endings(
             entrypoint=self.entrypoint_file,
             run=self.run_file,
             requirements=self.requirements_file,
+            constraints=self.constraints_file,
         )
 
         start_time = time.time()

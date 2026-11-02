@@ -454,6 +454,7 @@ class TestFixFilePermissions:
             entrypoint=pathlib.Path("entrypoint.sh"),
             run=pathlib.Path("run.sh"),
             requirements=pathlib.Path("requirements.txt"),
+            constraints=pathlib.Path("constraints.txt"),
             db_path=pathlib.Path("airflow.db"),
         )
         mocked_chmod.assert_not_called()
@@ -467,25 +468,28 @@ class TestFixFilePermissions:
         entrypoint = tmp_path / "entrypoint.sh"
         run = tmp_path / "run.sh"
         requirements = tmp_path / "requirements.txt"
+        constraints = tmp_path / "constraints.txt"
         db_path = tmp_path / "airflow.db"
 
         # Create the files
         entrypoint.touch()
         run.touch()
         requirements.touch()
+        constraints.touch()
         db_path.touch()
 
-        files.fix_file_permissions(entrypoint, run, requirements, db_path)
+        files.fix_file_permissions(
+            entrypoint, run, requirements, constraints, db_path
+        )
 
         # Check that chmod was called with correct permissions
-        mocked_chmod.assert_has_calls(
-            [
-                mock.call(0o0755),  # entrypoint.sh
-                mock.call(0o0755),  # run.sh
-                mock.call(0o0666),  # requirements.txt
-                mock.call(0o0666),  # airflow.db
-            ]
-        )
+        assert mocked_chmod.call_args_list == [
+            mock.call(0o0755),  # entrypoint.sh
+            mock.call(0o0755),  # run.sh
+            mock.call(0o0666),  # requirements.txt
+            mock.call(0o0666),  # constraints.txt
+            mock.call(0o0666),  # airflow.db
+        ]
 
     @mock.patch("pathlib.Path.chmod")
     @mock.patch("composer_local_dev.utils.is_windows_os", return_value=False)
@@ -496,22 +500,43 @@ class TestFixFilePermissions:
         entrypoint = tmp_path / "entrypoint.sh"
         run = tmp_path / "run.sh"
         requirements = tmp_path / "requirements.txt"
+        constraints = tmp_path / "constraints.txt"
         db_path = tmp_path / "postgresql_data"
 
         # Create the files and directory
         entrypoint.touch()
         run.touch()
         requirements.touch()
+        constraints.touch()
         db_path.mkdir()
 
-        files.fix_file_permissions(entrypoint, run, requirements, db_path)
+        files.fix_file_permissions(
+            entrypoint, run, requirements, constraints, db_path
+        )
 
         # Check that chmod was called with correct permissions
-        mocked_chmod.assert_has_calls(
-            [
-                mock.call(0o0755),  # entrypoint.sh
-                mock.call(0o0755),  # run.sh
-                mock.call(0o0666),  # requirements.txt
-                mock.call(0o0755),  # postgresql_data directory
-            ]
-        )
+        assert mocked_chmod.call_args_list == [
+            mock.call(0o0755),  # entrypoint.sh
+            mock.call(0o0755),  # run.sh
+            mock.call(0o0666),  # requirements.txt
+            mock.call(0o0666),  # constraints.txt
+            mock.call(0o0755),  # postgresql_data directory
+        ]
+
+
+class TestFixLineEndings:
+    @mock.patch("composer_local_dev.files.dos2unix_file")
+    def test_fix_line_endings(self, mocked_dos2unix):
+        entrypoint = pathlib.Path("entrypoint.sh")
+        run = pathlib.Path("run.sh")
+        requirements = pathlib.Path("requirements.txt")
+        constraints = pathlib.Path("constraints.txt")
+
+        files.fix_line_endings(entrypoint, run, requirements, constraints)
+
+        assert mocked_dos2unix.call_args_list == [
+            mock.call(entrypoint),
+            mock.call(run),
+            mock.call(requirements),
+            mock.call(constraints),
+        ]
