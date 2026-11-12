@@ -41,6 +41,15 @@ class ComposerCliFatalError(Exception):
     pass
 
 
+class ListPackagesError(Exception):
+    """
+    Listing PyPI packages installed in the Cloud Composer environment failed.
+    It is reported as a warning, so the --debug hint is not added.
+    """
+
+    pass
+
+
 class ImageNotSupportedError(ComposerCliError):
     """Composer image not supported."""
 

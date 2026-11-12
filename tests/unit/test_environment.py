@@ -25,6 +25,7 @@ import pytest
 from docker import errors as docker_errors
 from google.api_core import exceptions as api_exception
 from google.auth import exceptions as auth_exception
+from rich import console as rich_console
 
 from composer_local_dev import constants, environment, errors
 
@@ -212,6 +213,10 @@ class TestEnvironment:
     @mock.patch("composer_local_dev.environment.docker.from_env")
     @mock.patch("composer_local_dev.environment.files.resolve_dags_path")
     @mock.patch(
+        "composer_local_dev.environment.get_constraints_from_source_environment",
+        new=mock.Mock(return_value=[]),
+    )
+    @mock.patch(
         "composer_local_dev.environment.get_software_config_from_environment"
     )
     @pytest.mark.parametrize(
@@ -258,9 +263,50 @@ class TestEnvironment:
         self.compare_envs(expected_env, env)
 
     @mock.patch("composer_local_dev.environment.docker.from_env")
+    @mock.patch(
+        "composer_local_dev.environment.get_constraints_from_source_environment"
+    )
+    @mock.patch(
+        "composer_local_dev.environment.get_software_config_from_environment"
+    )
+    def test_from_source_with_constraints(
+        self, mocked_sw_config, mocked_constraints, mocked_docker
+    ):
+        image_version = "composer-2.0.8-airflow-2.2.3"
+        constraints = ["apache-airflow==2.2.3+composer", "requests==2.32.0"]
+        mocked_sw = mock.Mock()
+        mocked_sw.pypi_packages = {}
+        mocked_sw.airflow_config_overrides = {}
+        mocked_sw.env_variables = {}
+        mocked_sw.image_version = image_version
+        mocked_sw_config.return_value = mocked_sw
+        mocked_constraints.return_value = constraints
+
+        env = environment.Environment.from_source_environment(
+            "source_env",
+            "project",
+            "us-central1",
+            pathlib.Path("composer", "env_name"),
+            None,
+            None,
+            str(pathlib.Path("dags")),
+            str(pathlib.Path("plugins")),
+            database_engine=constants.DatabaseEngine.postgresql,
+        )
+
+        mocked_constraints.assert_called_once_with(
+            "project", "us-central1", "source_env"
+        )
+        assert env.constraints == constraints
+
+    @mock.patch("composer_local_dev.environment.docker.from_env")
     @mock.patch("composer_local_dev.environment.files.resolve_dags_path")
     @mock.patch(
         "composer_local_dev.environment.get_docker_image_tag_from_image_version"
+    )
+    @mock.patch(
+        "composer_local_dev.environment.get_constraints_from_source_environment",
+        new=mock.Mock(return_value=[]),
     )
     @mock.patch(
         "composer_local_dev.environment.get_software_config_from_environment"
@@ -320,6 +366,10 @@ class TestEnvironment:
     @mock.patch("composer_local_dev.environment.files.resolve_dags_path")
     @mock.patch(
         "composer_local_dev.environment.get_docker_image_tag_from_image_version"
+    )
+    @mock.patch(
+        "composer_local_dev.environment.get_constraints_from_source_environment",
+        new=mock.Mock(return_value=[]),
     )
     @mock.patch(
         "composer_local_dev.environment.get_software_config_from_environment"
@@ -389,6 +439,10 @@ class TestEnvironment:
     @mock.patch("composer_local_dev.environment.files.resolve_dags_path")
     @mock.patch(
         "composer_local_dev.environment.get_docker_image_tag_from_image_version"
+    )
+    @mock.patch(
+        "composer_local_dev.environment.get_constraints_from_source_environment",
+        new=mock.Mock(return_value=[]),
     )
     @mock.patch(
         "composer_local_dev.environment.get_software_config_from_environment"
@@ -1417,6 +1471,25 @@ class TestEnvironment:
         assert constraints.is_file()
         assert constraints.read_text() == ""
 
+    @mock.patch("composer_local_dev.environment.assert_image_exists")
+    @mock.patch("composer_local_dev.environment.docker.from_env")
+    def test_create_writes_constraints_file(
+        self, mocked_docker, mocked_assert, tmp_path
+    ):
+        env_dir_path = tmp_path / "composer" / "my_env"
+        env = environment.Environment(
+            env_dir_path=env_dir_path,
+            project_id="",
+            image_version="composer-2.0.8-airflow-2.2.3",
+            location="location",
+            dags_path=str(tmp_path / "dags"),
+            constraints=["apache-airflow==2.2.3+composer", "requests==2.32.0"],
+        )
+        env.create()
+        assert (env_dir_path / "constraints.txt").read_text() == (
+            "apache-airflow==2.2.3+composer\nrequests==2.32.0\n"
+        )
+
     @mock.patch("composer_local_dev.files.assert_data_path_exists")
     @mock.patch("composer_local_dev.files.assert_dag_path_exists")
     @mock.patch("composer_local_dev.files.assert_plugins_path_exists")
@@ -2190,6 +2263,214 @@ def test_get_software_config_from_environment_api_error(mocked_service):
         ),
     ):
         environment.get_software_config_from_environment("", "", "")
+
+
+def test_parse_pip_list_output():
+    lines = [
+        "apache-airflow==2.10.5+composer",
+        "google-cloud-storage==2.19.0",
+        "my_local.pkg==0.1.0",
+        "",
+        "[notice] A new release of pip is available: 24.0 -> 26.3",
+        "WARNING: Some warning",
+    ]
+    assert environment.parse_pip_list_output(lines) == [
+        "apache-airflow==2.10.5+composer",
+        "google-cloud-storage==2.19.0",
+        "my_local.pkg==0.1.0",
+    ]
+
+
+def _poll_response(lines, output_end, exit_code=0, error=""):
+    return mock.Mock(
+        output=[
+            mock.Mock(line_number=number, content=content)
+            for number, content in lines
+        ],
+        output_end=output_end,
+        exit_info=mock.Mock(exit_code=exit_code, error=error),
+    )
+
+
+@mock.patch("composer_local_dev.environment.time.sleep")
+@mock.patch("composer_local_dev.environment.service_v1", autospec=True)
+def test_get_installed_packages_from_environment(mocked_service, mocked_sleep):
+    client = mocked_service.EnvironmentsClient.return_value
+    client.execute_airflow_command.return_value = mock.Mock(
+        error="", execution_id="exec-id", pod="worker", pod_namespace="ns"
+    )
+    client.poll_airflow_command.side_effect = [
+        _poll_response([], output_end=False),
+        _poll_response(
+            [(1, "absl-py==2.4.0"), (2, "agate==1.9.1")],
+            output_end=False,
+        ),
+        _poll_response([(3, "requests==2.32.0")], output_end=True),
+    ]
+
+    constraints = environment.get_installed_packages_from_environment(
+        "project", "location", "env"
+    )
+
+    assert constraints == [
+        "absl-py==2.4.0",
+        "agate==1.9.1",
+        "requests==2.32.0",
+    ]
+    name = "projects/project/locations/location/environments/env"
+    mocked_service.ExecuteAirflowCommandRequest.assert_called_once_with(
+        environment=name,
+        command=constants.LIST_PACKAGES_COMMAND,
+        subcommand=constants.LIST_PACKAGES_SUBCOMMAND,
+        parameters=["--format", "freeze"],
+    )
+    # Polling continues from the line after the last received one.
+    assert [
+        call.kwargs["next_line_number"]
+        for call in mocked_service.PollAirflowCommandRequest.call_args_list
+    ] == [1, 1, 3]
+    # The command starts asynchronously, so every poll, including the first
+    # one, is preceded by a sleep.
+    assert mocked_sleep.call_count == 3
+    mocked_sleep.assert_called_with(
+        constants.LIST_PACKAGES_POLL_INTERVAL_SECONDS
+    )
+
+
+@mock.patch("composer_local_dev.environment.time.sleep")
+@mock.patch("composer_local_dev.environment.service_v1", autospec=True)
+def test_get_installed_packages_from_environment_unsorted_lines(
+    mocked_service, mocked_sleep
+):
+    client = mocked_service.EnvironmentsClient.return_value
+    client.execute_airflow_command.return_value = mock.Mock(error="")
+    client.poll_airflow_command.side_effect = [
+        _poll_response(
+            [(2, "agate==1.9.1"), (1, "absl-py==2.4.0")], output_end=False
+        ),
+        _poll_response([(3, "requests==2.32.0")], output_end=True),
+    ]
+
+    constraints = environment.get_installed_packages_from_environment(
+        "project", "location", "env"
+    )
+
+    assert constraints == [
+        "absl-py==2.4.0",
+        "agate==1.9.1",
+        "requests==2.32.0",
+    ]
+    assert [
+        call.kwargs["next_line_number"]
+        for call in mocked_service.PollAirflowCommandRequest.call_args_list
+    ] == [1, 3]
+
+
+@mock.patch("composer_local_dev.environment.service_v1", autospec=True)
+def test_get_installed_packages_from_environment_execute_error(mocked_service):
+    client = mocked_service.EnvironmentsClient.return_value
+    client.execute_airflow_command.return_value = mock.Mock(error="Foo error")
+    with pytest.raises(errors.ListPackagesError, match="Foo error"):
+        environment.get_installed_packages_from_environment("p", "l", "e")
+    client.poll_airflow_command.assert_not_called()
+
+
+@mock.patch("composer_local_dev.environment.time.sleep")
+@mock.patch("composer_local_dev.environment.service_v1", autospec=True)
+def test_get_installed_packages_from_environment_exit_code(
+    mocked_service, mocked_sleep
+):
+    client = mocked_service.EnvironmentsClient.return_value
+    client.execute_airflow_command.return_value = mock.Mock(error="")
+    client.poll_airflow_command.return_value = _poll_response(
+        [], output_end=True, exit_code=1, error="pip failed"
+    )
+    with pytest.raises(errors.ListPackagesError, match="pip failed"):
+        environment.get_installed_packages_from_environment("p", "l", "e")
+
+
+@mock.patch("composer_local_dev.environment.time.sleep")
+@mock.patch(
+    "composer_local_dev.environment.timeout_occurred", return_value=True
+)
+@mock.patch("composer_local_dev.environment.service_v1", autospec=True)
+def test_get_installed_packages_from_environment_timeout(
+    mocked_service, mocked_timeout, mocked_sleep
+):
+    client = mocked_service.EnvironmentsClient.return_value
+    client.execute_airflow_command.return_value = mock.Mock(error="")
+    client.poll_airflow_command.return_value = _poll_response(
+        [], output_end=False
+    )
+    with pytest.raises(
+        errors.ListPackagesError,
+        match=constants.LIST_PACKAGES_TIMEOUT_ERROR.format(
+            seconds=constants.LIST_PACKAGES_TIMEOUT_SECONDS
+        ),
+    ):
+        environment.get_installed_packages_from_environment("p", "l", "e")
+
+
+@mock.patch(
+    "composer_local_dev.environment.get_installed_packages_from_environment"
+)
+def test_get_constraints_from_source_environment(mocked_list):
+    mocked_list.return_value = ["requests==2.32.0"]
+    assert environment.get_constraints_from_source_environment(
+        "project", "location", "env"
+    ) == ["requests==2.32.0"]
+    mocked_list.assert_called_once_with("project", "location", "env")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        api_exception.PermissionDenied("Foo error"),
+        auth_exception.DefaultCredentialsError("Foo error"),
+        errors.ListPackagesError("Foo error"),
+    ],
+)
+@mock.patch("composer_local_dev.environment.console.get_console")
+@mock.patch(
+    "composer_local_dev.environment.get_installed_packages_from_environment"
+)
+def test_get_constraints_from_source_environment_error(
+    mocked_list, mocked_console, error
+):
+    mocked_list.side_effect = error
+    constraints = environment.get_constraints_from_source_environment(
+        "project", "location", "env"
+    )
+    # Creating the environment continues with empty constraints.
+    assert constraints == []
+    print_call = mocked_console.return_value.print.call_args
+    printed = print_call.args[0]
+    assert "Foo error" in printed
+    assert (
+        "gcloud composer environments list-packages env "
+        "--location location --project project"
+    ) in printed
+    assert constants.ADD_DEBUG_ON_ERROR_INFO.strip() not in printed
+    assert print_call.kwargs["markup"] is False
+
+
+@mock.patch(
+    "composer_local_dev.environment.get_installed_packages_from_environment",
+    side_effect=errors.ListPackagesError("[notice] pip failed"),
+)
+def test_get_constraints_from_source_environment_error_with_brackets(
+    mocked_list,
+):
+    test_console = rich_console.Console(record=True, width=200)
+    with mock.patch(
+        "composer_local_dev.environment.console.get_console",
+        return_value=test_console,
+    ):
+        environment.get_constraints_from_source_environment(
+            "project", "location", "env"
+        )
+    # Square brackets in the error are not treated as Rich markup.
+    assert "[notice] pip failed" in test_console.export_text()
 
 
 class TestGetContainer:

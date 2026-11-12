@@ -249,6 +249,16 @@ environment:
 - [Image version][5] (versions of Cloud Composer and Airflow used in your
     environment).
 - List of [custom PyPI packages][6] installed in your environment.
+- Versions of all PyPI packages installed in your environment, both
+    preinstalled and custom. They are saved as
+    [pip constraints](#pin-versions-of-pypi-package-dependencies) in the
+    `constraints.txt` file, so the local environment uses the same versions of
+    these packages.
+
+    **Note:** Listing the packages requires a running Cloud Composer
+    environment and permissions to run Airflow CLI commands in it. If the
+    packages can't be listed, the `constraints.txt` file is created empty.
+
 - Commented list of names of [environment variables][7] set in your environment.
 
     **Important:** Cloud Composer **does not copy the values** of
@@ -539,6 +549,15 @@ Requirements must follow the format specified in [PEP-508][12] where each
 requirement is specified in lowercase and consists of the package name with
 optional extras and version specifiers.
 
+If you created your local Airflow environment
+[from a Cloud Composer environment](#create-a-local-airflow-environment-from-a-cloud-composer-environment),
+the `constraints.txt` file pins versions of all packages installed in that
+environment, including transitive dependencies. When you upgrade or add a
+package, also update or remove the conflicting entries in `constraints.txt`.
+Otherwise, the installation fails with a pip conflict when the environment
+restarts. For more information, see
+[Pin versions of PyPI package dependencies](#pin-versions-of-pypi-package-dependencies).
+
 To apply the changes, [restart your local Airflow environment](#stop-or-restart-a-local-airflow-environments).
 
 ### Pin versions of PyPI package dependencies
@@ -570,9 +589,12 @@ accept extras (for example, `package[extra]`) or editable (`-e`) entries in
 constraints files.
 
 The `constraints.txt` file is created when you create a local Airflow
-environment. For environments created with an earlier version of Composer
-Local Development CLI tool, the file is created when the environment starts,
-but constraints are applied only after you
+environment. If you create it
+[from a Cloud Composer environment](#create-a-local-airflow-environment-from-a-cloud-composer-environment),
+the file contains versions of all PyPI packages installed in that environment.
+Otherwise, the file is empty. For environments created with an earlier version
+of Composer Local Development CLI tool, the file is created when the
+environment starts, but constraints are applied only after you
 [restart the environment](#stop-or-restart-a-local-airflow-environments).
 
 Make sure that constraints don't conflict with the Airflow version and
@@ -596,9 +618,14 @@ even if your local Airflow environment uses the same `requirements.txt` as your
 Cloud Composer environment, the installed versions might differ, because
 packages were installed at different times.
 
-To install the same versions of packages as in your Cloud Composer
-environment, create a constraints file with the exact versions of all packages
-installed in that environment:
+If you
+[create a local Airflow environment from a Cloud Composer environment](#create-a-local-airflow-environment-from-a-cloud-composer-environment),
+the `constraints.txt` file is generated automatically with the exact versions of
+all packages installed in that environment.
+
+To create or update the constraints file manually, for example, for an
+environment created with a specific Cloud Composer version, or after you
+change PyPI packages in your Cloud Composer environment:
 
 1. Make sure that your local Airflow environment uses the same image version
     as your Cloud Composer environment. Otherwise, the constraints might
@@ -679,7 +706,14 @@ To change the environment's image used by your local Airflow environment:
     available values, you can
     [list available Cloud Composer versions](#create-a-local-airflow-environment-with-a-specific-cloud-composer-version).
 
-3. To apply the changes, [restart your local Airflow environment](#stop-or-restart-a-local-airflow-environments).
+3. If the `constraints.txt` file pins versions of packages preinstalled in the
+    previous image (for example, when the environment was created from a
+    Cloud Composer environment), update or clear the file. Otherwise, the
+    constraints might conflict with packages in the new image. To update the
+    file, see
+    [Use PyPI package versions from a Cloud Composer environment](#use-pypi-package-versions-from-a-cloud-composer-environment).
+
+4. To apply the changes, [restart your local Airflow environment](#stop-or-restart-a-local-airflow-environments).
 
 ### Delete a local Airflow environment
 

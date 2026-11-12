@@ -26,7 +26,8 @@ def test_create_from_source_environment(
 ):
     """
     Creating an environment with --from-source-environment should fetch software
-    config from the Composer API, populate config.json, requirements.txt, and
+    config from the Composer API, populate config.json, requirements.txt,
+    constraints.txt (from packages installed in the environment), and
     commented-out keys in variables.env, and allow starting the environment.
     """
     software_config = mock.Mock()
@@ -41,11 +42,21 @@ def test_create_from_source_environment(
     software_config.airflow_config_overrides = {
         "core-dags_are_paused_at_creation": "True"
     }
+    installed_packages = [
+        "apache-airflow-providers-google==10.22.0",
+        "requests==2.32.0",
+    ]
 
-    with mock.patch(
-        "composer_local_dev.environment.get_software_config_from_environment",
-        return_value=software_config,
-    ) as mock_get_software_config:
+    with (
+        mock.patch(
+            "composer_local_dev.environment.get_software_config_from_environment",
+            return_value=software_config,
+        ) as mock_get_software_config,
+        mock.patch(
+            "composer_local_dev.environment.get_installed_packages_from_environment",
+            return_value=installed_packages,
+        ) as mock_get_installed_packages,
+    ):
         run_app(
             f"create --from-source-environment source-env-name "
             f"-p {valid_project_id} --location us-central1 {env_name}"
@@ -53,10 +64,14 @@ def test_create_from_source_environment(
         mock_get_software_config.assert_called_once_with(
             valid_project_id, "us-central1", "source-env-name"
         )
+        mock_get_installed_packages.assert_called_once_with(
+            valid_project_id, "us-central1", "source-env-name"
+        )
 
     env_dir = pathlib.Path("composer") / env_name
     config_path = env_dir / "config.json"
     requirements_path = env_dir / "requirements.txt"
+    constraints_path = env_dir / "constraints.txt"
     variables_path = env_dir / "variables.env"
 
     with open(config_path) as f:
@@ -69,6 +84,7 @@ def test_create_from_source_environment(
         requirements_path.read_text()
         == "apache-airflow-providers-google==10.22.0"
     )
+    assert constraints_path.read_text().splitlines() == installed_packages
 
     variables_content = variables_path.read_text()
     variables_lines = variables_content.splitlines()

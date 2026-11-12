@@ -19,6 +19,7 @@ import logging
 import os
 import pathlib
 import platform
+import re
 import tarfile
 import time
 import warnings
@@ -37,6 +38,8 @@ from composer_local_dev import console, constants, errors, files, utils
 
 LOG = logging.getLogger(__name__)
 DOCKER_FILES = pathlib.Path(__file__).parent / "docker_files"
+# Valid Python package name (PEP 508).
+PACKAGE_NAME_PATTERN = r"[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?"
 
 
 def timeout_occurred(
@@ -226,6 +229,127 @@ def get_software_config_from_environment(
         )
     LOG.debug(f"GetEnvironmentResponse: %s", response)
     return response.config.software_config
+
+
+def parse_pip_list_output(lines: List[str]) -> List[str]:
+    """Get pip constraints from `pip list --format freeze` output.
+
+    The output is already in the `name==version` format. Lines that don't
+    describe a package (for example, pip notices) are skipped.
+    """
+    constraint_pattern = rf"{PACKAGE_NAME_PATTERN}==\S+"
+    return [
+        line.strip()
+        for line in lines
+        if re.fullmatch(constraint_pattern, line.strip())
+    ]
+
+
+def get_installed_packages_from_environment(
+    project: str, location: str, environment: str
+) -> List[str]:
+    """Get pip constraints for packages installed in the Composer environment.
+
+    Runs `pip list --format freeze` on a worker of the environment through the
+    Composer API, the same way as `gcloud composer environments list-packages`.
+
+    Args:
+        project (str): Composer GCP Project ID.
+        location (str): Location of the Composer environment.
+        environment (str): Composer environment name.
+
+    Returns:
+        List[str]: Installed packages in `name==version` format.
+    """
+    LOG.info("Listing PyPI packages installed in Cloud Composer environment.")
+    client = service_v1.EnvironmentsClient()
+    name = f"projects/{project}/locations/{location}/environments/{environment}"
+    execute_request = service_v1.ExecuteAirflowCommandRequest(
+        environment=name,
+        command=constants.LIST_PACKAGES_COMMAND,
+        subcommand=constants.LIST_PACKAGES_SUBCOMMAND,
+        parameters=constants.LIST_PACKAGES_PARAMETERS,
+    )
+    LOG.debug("ExecuteAirflowCommandRequest: %s", execute_request)
+    execution = client.execute_airflow_command(request=execute_request)
+    LOG.debug("ExecuteAirflowCommandResponse: %s", execution)
+    if execution.error:
+        raise errors.ListPackagesError(execution.error)
+
+    output = []
+    next_line_number = 1
+    start_time = time.time()
+    while True:
+        # The command starts asynchronously, so wait before each poll, the
+        # same as `gcloud composer environments list-packages`.
+        time.sleep(constants.LIST_PACKAGES_POLL_INTERVAL_SECONDS)
+        poll_request = service_v1.PollAirflowCommandRequest(
+            environment=name,
+            execution_id=execution.execution_id,
+            pod=execution.pod,
+            pod_namespace=execution.pod_namespace,
+            next_line_number=next_line_number,
+        )
+        LOG.debug("PollAirflowCommandRequest: %s", poll_request)
+        poll = client.poll_airflow_command(request=poll_request)
+        LOG.debug("PollAirflowCommandResponse: %s", poll)
+        # Lines in a response aren't guaranteed to be sorted, so sort them,
+        # the same as `gcloud composer environments list-packages`.
+        lines = sorted(poll.output, key=lambda line: line.line_number)
+        output.extend(line.content for line in lines)
+        if lines:
+            next_line_number = lines[-1].line_number + 1
+        if poll.output_end:
+            break
+        if timeout_occurred(
+            start_time, constants.LIST_PACKAGES_TIMEOUT_SECONDS
+        ):
+            raise errors.ListPackagesError(
+                constants.LIST_PACKAGES_TIMEOUT_ERROR.format(
+                    seconds=constants.LIST_PACKAGES_TIMEOUT_SECONDS
+                )
+            )
+
+    if poll.exit_info.exit_code:
+        raise errors.ListPackagesError(
+            poll.exit_info.error
+            or f"command exited with code {poll.exit_info.exit_code}"
+        )
+    return parse_pip_list_output(output)
+
+
+def get_constraints_from_source_environment(
+    project: str, location: str, environment: str
+) -> List[str]:
+    """Get pip constraints for packages installed in the Composer environment.
+
+    Listing packages requires a running environment and permissions to run
+    Airflow commands, so a failure doesn't stop creating the local
+    environment: a warning is printed and no constraints are returned.
+    """
+    try:
+        with console.get_console().status(constants.LIST_PACKAGES_MSG):
+            return get_installed_packages_from_environment(
+                project, location, environment
+            )
+    except (
+        api_exception.GoogleAPIError,
+        auth_exception.GoogleAuthError,
+        errors.ListPackagesError,
+    ) as err:
+        LOG.debug("Failed to list PyPI packages.", exc_info=True)
+        # Error messages can contain square brackets, so they must not be
+        # parsed as Rich markup.
+        console.get_console().print(
+            constants.LIST_PACKAGES_FAILED_WARN.format(
+                err=err,
+                environment=environment,
+                location=location,
+                project=project,
+            ),
+            markup=False,
+        )
+        return []
 
 
 def parse_airflow_override_to_env_var(airflow_override: str) -> str:
@@ -518,6 +642,7 @@ class Environment:
         pypi_packages: Optional[Dict] = None,
         environment_vars: Optional[Dict] = None,
         editable_dependencies: Optional[List[str]] = None,
+        constraints: Optional[List[str]] = None,
     ):
         self.name = env_dir_path.name
         self.container_name = f"{constants.CONTAINER_NAME}-{self.name}"
@@ -564,6 +689,7 @@ class Environment:
             str(pathlib.Path(p).resolve())
             for p in (editable_dependencies or [])
         ]
+        self.constraints = constraints if constraints is not None else []
         self.docker_client = self.get_client()
 
     def get_client(self):
@@ -679,6 +805,9 @@ class Environment:
         airflow_overrides = get_airflow_overrides(software_config)
         env_variables.update(airflow_overrides)
         env_variables = filter_not_modifiable_env_vars(env_variables)
+        constraints = get_constraints_from_source_environment(
+            project, location, source_environment
+        )
 
         return cls(
             env_dir_path=env_dir_path,
@@ -697,6 +826,7 @@ class Environment:
             memory_limit=memory_limit,
             cpu_count=cpu_count,
             editable_dependencies=editable_dependencies,
+            constraints=constraints,
         )
 
     def pypi_packages_to_requirements(self):
@@ -707,6 +837,11 @@ class Environment:
         reqs_lines = "\n".join(reqs)
         with open(self.env_dir_path / "requirements.txt", "w") as fp:
             fp.write(reqs_lines)
+
+    def constraints_to_constraints_file(self):
+        """Create constraints file using environment pip constraints list."""
+        with open(self.constraints_file, "w") as fp:
+            fp.writelines(f"{constraint}\n" for constraint in self.constraints)
 
     def environment_vars_to_env_file(self):
         """
@@ -1107,8 +1242,9 @@ class Environment:
 
         Directory with environment name will be created under `composer` path
         and environment configuration will be saved to config.json and
-        requirements.txt files. An empty constraints.txt file is created for
-        optional pip constraints.
+        requirements.txt files. The constraints.txt file for optional pip
+        constraints is created empty, or with versions of packages installed in
+        the source Cloud Composer environment.
         """
         assert_image_is_supported(self.image_version)
         self.assert_valid_environment_options()
@@ -1121,7 +1257,7 @@ class Environment:
         self.create_database_files(skip_if_exist=False)
         self.write_environment_config_to_config_file()
         self.pypi_packages_to_requirements()
-        files.create_empty_file(self.constraints_file, skip_if_exist=False)
+        self.constraints_to_constraints_file()
         self.environment_vars_to_env_file()
         console.get_console().print(
             constants.CREATE_MESSAGE.format(

@@ -213,6 +213,28 @@ ENVIRONMENT_NAME_NOT_VALID_ERROR = (
 COMPOSER_SOFTWARE_CONFIG_API_ERROR = (
     "Failed to retrieve Cloud Composer environment configuration: {err}"
 )
+# Command run through the Composer API to list installed PyPI packages, the
+# same as `gcloud composer environments list-packages`.
+LIST_PACKAGES_COMMAND = "list-packages"
+LIST_PACKAGES_SUBCOMMAND = "pip list"
+# Makes `pip list` print the packages in the `name==version` format.
+LIST_PACKAGES_PARAMETERS = ["--format", "freeze"]
+LIST_PACKAGES_POLL_INTERVAL_SECONDS = 2
+LIST_PACKAGES_TIMEOUT_SECONDS = 300
+LIST_PACKAGES_MSG = (
+    "[bold green]Listing PyPI packages installed in the Cloud Composer "
+    "environment..."
+)
+LIST_PACKAGES_TIMEOUT_ERROR = (
+    "Listing PyPI packages did not finish in {seconds} seconds."
+)
+LIST_PACKAGES_FAILED_WARN = (
+    "Failed to list PyPI packages installed in the Cloud Composer environment: "
+    "{err}\nThe constraints.txt file will be empty. You can list the packages "
+    "with:\n\n"
+    "    $ gcloud composer environments list-packages {environment} "
+    "--location {location} --project {project}\n"
+)
 LIST_VERSIONS_API_ERROR = "Failed to list available versions: {err}"
 ENVIRONMENT_DIR_NOT_FOUND_ERROR = (
     "'{env_dir}' directory not found.{create_help}"
