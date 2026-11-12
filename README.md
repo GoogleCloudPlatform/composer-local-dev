@@ -215,7 +215,7 @@ Replace:
     located. If omitted, a `data` directory inside the environment directory is
     used.
 - `DATABASE_ENGINE` with the database engine you wanted to use. You can use
-    `sqlite` or `postgresql` (default).
+    `sqlite3` or `postgresql` (default).
 - `EDITABLE_DEPENDENCY_PATHS` with the path to a local directory containing a
     Python package to install in editable mode. Paths can be absolute or
     relative (relative paths are resolved against the current working
