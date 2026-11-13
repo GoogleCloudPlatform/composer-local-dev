@@ -1537,7 +1537,7 @@ class Environment:
                     kube_config_path=utils.resolve_kube_config_path()
                 )
                 if utils.resolve_kube_config_path()
-                else "no file"
+                else constants.KUBECONFIG_NOT_SET_MESSAGE
             )
             + constants.FINAL_ENV_MESSAGE
         )

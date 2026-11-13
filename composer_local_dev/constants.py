@@ -135,6 +135,9 @@ The environment is using credentials from gcloud located at {gcloud_path}.
 KUBECONFIG_PATH_MESSAGE = """
 The environment is using K8S credentials located at {kube_config_path}.
 """
+KUBECONFIG_NOT_SET_MESSAGE = """
+No K8S credentials configured (KUBECONFIG is not set).
+"""
 FINAL_ENV_MESSAGE = """
 This information is based on the data available in the
 environments configurations.
