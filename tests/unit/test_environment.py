@@ -21,6 +21,7 @@ import platform
 import re
 from unittest import mock
 
+import docker
 import pytest
 from docker import errors as docker_errors
 from google.api_core import exceptions as api_exception
@@ -949,8 +950,6 @@ class TestEnvironment:
         mocked_resolve_gcloud_config_path,
         default_env_postgresql,
     ):
-        mocked_resolve_kube_config_path.return_value = mock.Mock()
-        mocked_resolve_gcloud_config_path.return_value = mock.Mock()
         default_env_postgresql.create_db_container()
         ports = {
             f"5432/tcp": 25432,
@@ -962,16 +961,77 @@ class TestEnvironment:
             "POSTGRES_DB": "airflow",
             "AIRFLOW__DATABASE__SQL_ALCHEMY_CONN": "postgresql+psycopg2://postgres:airflow@composer-local-dev-db-my_env:5432/airflow",
         }
+        expected_mounts = [
+            docker.types.Mount(
+                source=str(
+                    default_env_postgresql.env_dir_path / "postgresql_data"
+                ),
+                target="/var/lib/postgresql/data",
+                type="bind",
+            )
+        ]
+        mocked_mounts.assert_not_called()
+        mocked_resolve_kube_config_path.assert_not_called()
+        mocked_resolve_gcloud_config_path.assert_not_called()
         default_env_postgresql.docker_client.images.pull.assert_not_called()
         default_env_postgresql.docker_client.containers.create.assert_called_with(
             image=default_env_postgresql.db_image_tag,
             name="composer-local-dev-db-my_env",
             environment=environment,
-            mounts=mocked_mounts(),
+            mounts=expected_mounts,
             ports=ports,
             mem_limit=constants.DOCKER_CONTAINER_MEMORY_LIMIT,
             detach=True,
         )
+
+    @mock.patch("composer_local_dev.environment.utils.is_podman_windows")
+    def test_create_db_container_mounts_only_postgres_data_folder(
+        self,
+        mocked_is_podman_windows,
+        default_env_postgresql,
+    ):
+        mocked_is_podman_windows.return_value = False
+        certificates_dir = default_env_postgresql.env_dir_path / "certificates"
+        certificates_dir.mkdir(parents=True)
+        default_env_postgresql.editable_dependencies = ["/some/editable/pkg"]
+
+        default_env_postgresql.create_db_container()
+
+        call_kwargs = (
+            default_env_postgresql.docker_client.containers.create.call_args.kwargs
+        )
+        assert call_kwargs["mounts"] == [
+            docker.types.Mount(
+                source=str(
+                    default_env_postgresql.env_dir_path / "postgresql_data"
+                ),
+                target="/var/lib/postgresql/data",
+                type="bind",
+            )
+        ]
+
+    @mock.patch("composer_local_dev.environment.utils.is_podman_windows")
+    def test_create_db_container_podman_windows_volume_mount(
+        self,
+        mocked_is_podman_windows,
+        default_env_postgresql,
+    ):
+        mocked_is_podman_windows.return_value = True
+        default_env_postgresql.create_db_container()
+
+        call_kwargs = (
+            default_env_postgresql.docker_client.containers.create.call_args.kwargs
+        )
+        assert call_kwargs["mounts"] == [
+            docker.types.Mount(
+                source=(
+                    default_env_postgresql.container_name
+                    + constants.POSTGRES_DATA_VOLUME_NAME
+                ),
+                target="/var/lib/postgresql/data",
+                type="volume",
+            )
+        ]
 
     @pytest.mark.parametrize(
         "container_exists, create_container", [(False, True), (True, False)]
@@ -1353,18 +1413,10 @@ class TestEnvironment:
             default_env.create_airflow_container()
         default_env.pull_image.assert_called_once()
 
-    @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
-    @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
-    @mock.patch("composer_local_dev.environment.get_image_mounts")
     def test_create_db_container_pull_not_existing_image(
         self,
-        mocked_mounts,
-        mocked_resolve_kube_config_path,
-        mocked_resolve_gcloud_config_path,
         default_env_postgresql,
     ):
-        mocked_resolve_kube_config_path.return_value = mock.Mock()
-        mocked_resolve_gcloud_config_path.return_value = mock.Mock()
         response_mock = mock.Mock()
         response_mock.status_code = 404
         expected_container = mock.Mock()
@@ -1383,18 +1435,10 @@ class TestEnvironment:
         )
         assert container is expected_container
 
-    @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
-    @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
-    @mock.patch("composer_local_dev.environment.get_image_mounts")
     def test_create_db_container_error_after_pull(
         self,
-        mocked_mounts,
-        mocked_resolve_kube_config_path,
-        mocked_resolve_gcloud_config_path,
         default_env_postgresql,
     ):
-        mocked_resolve_kube_config_path.return_value = mock.Mock()
-        mocked_resolve_gcloud_config_path.return_value = mock.Mock()
         not_found_response = mock.Mock()
         not_found_response.status_code = 404
         server_error_response = mock.Mock()

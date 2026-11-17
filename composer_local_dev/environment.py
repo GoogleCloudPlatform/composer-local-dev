@@ -1131,22 +1131,14 @@ class Environment:
         """
         db_extras = self.database_extras
         grouped_db_mounts = db_extras["mounts"]
-        db_mounts = {
-            **grouped_db_mounts["files"],
-            **grouped_db_mounts["folders"],
-        }
-        mounts = get_image_mounts(
-            self.env_dir_path,
-            self.dags_path,
-            self.plugins_path,
-            utils.resolve_gcloud_config_path(),
-            utils.resolve_kube_config_path(),
-            self.requirements_file,
-            db_mounts,
-            data_path=self.data_path,
-            editable_dependencies=self.editable_dependencies,
-            constraints=self.constraints_file,
-        )
+        mounts = [
+            docker.types.Mount(
+                source=str(source),
+                target=target,
+                type="bind",
+            )
+            for source, target in grouped_db_mounts["folders"].items()
+        ]
 
         if utils.is_podman_windows(self.docker_client):
             utils.enforce_podman_volume_type(mounts)
