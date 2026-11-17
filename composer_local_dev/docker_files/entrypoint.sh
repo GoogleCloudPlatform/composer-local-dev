@@ -119,6 +119,23 @@ install_certificates() {
   sudo update-ca-certificates
 }
 
+install_pip_config() {
+  if [ ! -f composer_pip.conf ]; then
+    echo "pip.conf not found, using the default pip configuration."
+    return
+  fi
+
+  echo "Installing pip configuration from pip.conf..."
+  # pip reads the global configuration file when run as any user, also with
+  # sudo. The file is copied with sudo, because on the host it can be readable
+  # only by its owner. It isn't printed, because it can contain credentials.
+  sudo cp composer_pip.conf /etc/pip.conf
+  # pip can't parse a file that starts with a UTF-8 BOM, which some Windows
+  # editors add.
+  sudo sed -i '1s/^\xEF\xBB\xBF//' /etc/pip.conf
+  sudo chmod 0644 /etc/pip.conf
+}
+
 init_airflow() {
 
   $run_as_user mkdir -p ${AIRFLOW__CORE__DAGS_FOLDER}
@@ -133,6 +150,7 @@ init_airflow() {
   fi
 
   install_certificates
+  install_pip_config
   install_airflow_deps
   install_editable_deps
 

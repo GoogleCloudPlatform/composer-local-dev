@@ -227,3 +227,23 @@ def test_install_editable_deps_applies_constraints_only_when_not_empty(
     if uses_constraints:
         install_cmd += " -c composer_constraints.txt"
     assert install_cmd in commands
+
+
+def test_install_pip_config_noop_when_pip_config_missing(tmp_path):
+    command_log = _run_entrypoint_function(tmp_path, "install_pip_config")
+
+    assert not command_log.exists()
+
+
+def test_install_pip_config_installs_global_pip_config(tmp_path):
+    (tmp_path / "composer_pip.conf").write_text(
+        "[global]\nindex-url = https://example.com/simple/\n", encoding="utf-8"
+    )
+
+    command_log = _run_entrypoint_function(tmp_path, "install_pip_config")
+
+    assert command_log.read_text(encoding="utf-8").splitlines() == [
+        "sudo:cp composer_pip.conf /etc/pip.conf",
+        "sudo:sed -i 1s/^\\xEF\\xBB\\xBF// /etc/pip.conf",
+        "sudo:chmod 0644 /etc/pip.conf",
+    ]

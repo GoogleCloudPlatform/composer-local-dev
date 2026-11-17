@@ -77,6 +77,8 @@ def get_image_mounts(
      - data_path which contains the path for data [Optional]
      - constraints for pip constraints applied when installing python
        packages [Optional]
+     - pip.conf with pip configuration, for example, for installing packages
+       from a private repository [Optional]
     """
     # Backwards compatibility: when no explicit data_path is given, the data
     # directory lives inside the environment directory (the original behaviour).
@@ -100,6 +102,9 @@ def get_image_mounts(
     certificates_path = env_path / "certificates"
     if certificates_path.is_dir():
         mount_paths[certificates_path] = "certificates"
+    pip_config_path = env_path / "pip.conf"
+    if pip_config_path.is_file():
+        mount_paths[pip_config_path] = "composer_pip.conf"
     return [
         docker.types.Mount(
             source=str(source),

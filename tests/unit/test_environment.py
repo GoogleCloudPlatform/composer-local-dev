@@ -2305,6 +2305,41 @@ def test_get_image_mounts_with_certificates(mocked_mount, tmp_path):
     )
 
 
+@mock.patch("composer_local_dev.environment.docker.types.Mount", autospec=True)
+def test_get_image_mounts_with_pip_config(mocked_mount, tmp_path):
+    pip_config = tmp_path / "pip.conf"
+    pip_config.write_text("[global]\nindex-url = https://example.com/simple/\n")
+    environment.get_image_mounts(
+        tmp_path,
+        "path/to/dags",
+        "path/to/plugins",
+        "config/path",
+        "/kube",
+        tmp_path / "requirements.txt",
+        {},
+    )
+    mocked_mount.assert_any_call(
+        source=str(pip_config),
+        target="/home/airflow/composer_pip.conf",
+        type="bind",
+    )
+
+
+@mock.patch("composer_local_dev.environment.docker.types.Mount", autospec=True)
+def test_get_image_mounts_without_pip_config(mocked_mount, tmp_path):
+    environment.get_image_mounts(
+        tmp_path,
+        "path/to/dags",
+        "path/to/plugins",
+        "config/path",
+        "/kube",
+        tmp_path / "requirements.txt",
+        {},
+    )
+    targets = [call.kwargs["target"] for call in mocked_mount.call_args_list]
+    assert "/home/airflow/composer_pip.conf" not in targets
+
+
 @mock.patch("composer_local_dev.environment.service_v1", autospec=True)
 def test_get_software_config_from_environment_api_error(mocked_service):
     error_msg = "Foo error"

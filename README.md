@@ -268,7 +268,9 @@ environment:
 
 Other information and configuration parameters from the environment, such as
 DAG files, DAG run history, Airflow variables, and connections, are not copied
-from your Composer environment.
+from your Composer environment. If your environment installs PyPI packages
+from a private repository, also copy its `pip.conf` file, as described in
+[Install PyPI packages from a private repository](#install-pypi-packages-from-a-private-repository).
 
 To create a local Airflow environment from an existing
 Cloud Composer environment:
@@ -559,6 +561,77 @@ restarts. For more information, see
 [Pin versions of PyPI package dependencies](#pin-versions-of-pypi-package-dependencies).
 
 To apply the changes, [restart your local Airflow environment](#stop-or-restart-a-local-airflow-environments).
+
+### Install PyPI packages from a private repository
+
+To install PyPI packages from a private repository, such as an Artifact
+Registry repository, create a [pip configuration file][16] in the environment
+directory: `./composer/<local_environment_name>/pip.conf`, and add the packages
+to the `requirements.txt` file. This works in the same way as
+[installing packages from a private repository][17] in Cloud Composer, where
+you upload the `pip.conf` file to the environment's bucket.
+
+For example, to install packages from an Artifact Registry repository, specify
+the repository URL with `/simple/` at the end:
+
+```ini
+[global]
+index-url = https://us-central1-python.pkg.dev/example-project/example-repository/simple/
+```
+
+When the environment starts, Composer Local Development CLI tool mounts the
+`pip.conf` file in the container and uses it as the pip configuration for
+installing PyPI packages. To access Artifact Registry repositories, the
+container uses your [Application Default Credentials](#configure-credentials),
+so make sure that your account has permissions to read from the repository.
+
+Keep in mind that:
+
+- The `index-url` parameter replaces PyPI. To install packages both from your
+    repository and from PyPI, use an [Artifact Registry virtual repository][18]
+    or the `extra-index-url` parameter.
+- [Environment variables](#configure-environment-variables) that start with
+    `PIP_` override options from the `pip.conf` file. For example, to trust a
+    custom CA certificate,
+    [install the certificate](#install-custom-ca-certificates) instead of
+    using the `cert` option. Paths in the `pip.conf` file must exist in the
+    container.
+- Local packages passed with the `--editable-dependencies` option can be
+    installed by the container user, which then needs access to your
+    credentials to download their dependencies from Artifact Registry. For more
+    information, see
+    [Enable the container user to access mounted files and directories from the host](#enable-the-container-user-to-access-mounted-files-and-directories-from-the-host).
+- If you
+    [created your local Airflow environment from a Cloud Composer environment](#create-a-local-airflow-environment-from-a-cloud-composer-environment)
+    that installs packages from a private repository, copy the `pip.conf` file
+    from the environment's bucket. To get the name of the bucket, run:
+
+    ```bash
+    gcloud composer environments describe ENVIRONMENT_NAME \
+        --location LOCATION \
+        --project PROJECT_ID \
+        --format="value(config.dagGcsPrefix.segment(2))"
+    ```
+
+    Then copy the file:
+
+    ```bash
+    gcloud storage cp gs://BUCKET_NAME/config/pip/pip.conf \
+        ./composer/LOCAL_ENVIRONMENT_NAME/pip.conf
+    ```
+
+    Replace:
+
+  - `ENVIRONMENT_NAME` with the name of the Cloud Composer environment.
+  - `LOCATION` with the region where the Cloud Composer environment is
+    located.
+  - `PROJECT_ID` with the [Project ID][4].
+  - `BUCKET_NAME` with the name of the environment's bucket.
+  - `LOCAL_ENVIRONMENT_NAME` with the name of the local Airflow environment.
+
+The `pip.conf` file is optional. To apply changes to it, including creating or
+deleting the file,
+[restart your local Airflow environment](#stop-or-restart-a-local-airflow-environments).
 
 ### Pin versions of PyPI package dependencies
 
@@ -1033,3 +1106,6 @@ You can use one of the following solutions:
 [13]: https://docs.astral.sh/uv/getting-started/installation/
 [14]: https://pip.pypa.io/en/stable/user_guide/#constraints-files
 [15]: https://docs.cloud.google.com/sdk/gcloud/reference/composer/environments/list-packages
+[16]: https://pip.pypa.io/en/stable/topics/configuration/
+[17]: https://cloud.google.com/composer/docs/composer-2/install-python-dependencies#install-private-repo
+[18]: https://cloud.google.com/artifact-registry/docs/repositories/virtual-repo
