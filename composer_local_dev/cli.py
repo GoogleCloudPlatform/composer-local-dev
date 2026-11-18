@@ -14,6 +14,7 @@
 
 import logging
 import math
+import os
 import pathlib
 import shutil
 from typing import List, Optional, Tuple, Union
@@ -167,7 +168,7 @@ def cli():
     Composer Local Development is a tool to create, manage and run local
     development environment.
     """
-    pass
+    utils.configure_host_proxy_environment(os.environ)
 
 
 verbose_mode = click.option(

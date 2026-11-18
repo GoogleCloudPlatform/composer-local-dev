@@ -21,7 +21,7 @@ import subprocess
 import sys
 import time
 from functools import cache, total_ordering
-from typing import List, Optional, Tuple
+from typing import Iterable, List, MutableMapping, Optional, Tuple
 
 import click
 import docker
@@ -495,3 +495,110 @@ def restart_docker_client(client: docker.DockerClient) -> docker.DockerClient:
             LOG.warning("Docker client socket unresponsive. Wait and retry")
 
     raise RuntimeError("Failed to reconnect docker client")
+
+
+def merge_docker_config_proxy_env(
+    env_vars: MutableMapping[str, str], docker_client
+) -> None:
+    """Merge Docker client config proxy defaults not overridden in env_vars.
+
+    docker-py's containers.create() injects proxy variables from
+    ~/.docker/config.json automatically (use_config_proxy=True) after
+    create_airflow_container() constructs env_vars. Pulling those defaults in
+    ahead of configure_proxy_env_vars() ensures local NO_PROXY bypasses
+    (localhost, PostgreSQL container, host.docker.internal) are still added
+    when proxies come only from Docker config, while letting variables.env
+    overrides (including empty strings that disable a proxy) win for both
+    uppercase and lowercase variants.
+    """
+    api = getattr(docker_client, "api", None)
+    proxy_configs = getattr(api, "_proxy_configs", None)
+    if proxy_configs is None or not callable(
+        getattr(proxy_configs, "get_environment", None)
+    ):
+        return
+    proxy_env = proxy_configs.get_environment()
+    if not isinstance(proxy_env, dict):
+        return
+    existing_by_lower = {key.lower(): value for key, value in env_vars.items()}
+    for key, value in proxy_env.items():
+        lower_key = key.lower()
+        if lower_key not in existing_by_lower:
+            env_vars[key] = value
+        elif existing_by_lower[lower_key] == "" and key not in env_vars:
+            # Propagate explicit empty-string disable to the other case variant
+            # so docker-py's inject_proxy_environment() does not re-enable it.
+            env_vars[key] = ""
+
+
+def _has_proxy_env_vars(env_vars: MutableMapping[str, str]) -> bool:
+    """Return whether any supported proxy variable is set (any case)."""
+    return any(
+        env_vars.get(var) or env_vars.get(var.lower())
+        for var in constants.PROXY_ENV_VARS
+    )
+
+
+def _parse_no_proxy_entries(value: str) -> List[str]:
+    """Parse a comma-separated NO_PROXY string into stripped non-empty hosts."""
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+def configure_proxy_env_vars(
+    env_vars: MutableMapping[str, str], no_proxy_hosts: Iterable[str]
+) -> None:
+    """Normalize proxy variable case variants and ensure NO_PROXY exclusions."""
+    if not _has_proxy_env_vars(env_vars):
+        return
+
+    for upper_key in constants.PROXY_ENV_VARS:
+        lower_key = upper_key.lower()
+        value = env_vars.get(upper_key) or env_vars.get(lower_key)
+        if value:
+            if not env_vars.get(upper_key):
+                env_vars[upper_key] = value
+            if not env_vars.get(lower_key):
+                env_vars[lower_key] = value
+
+    existing_no_proxy = [
+        *_parse_no_proxy_entries(env_vars.get("NO_PROXY", "")),
+        *_parse_no_proxy_entries(env_vars.get("no_proxy", "")),
+    ]
+    if "*" in existing_no_proxy:
+        combined_no_proxy = "*"
+    else:
+        combined_no_proxy = ",".join(
+            dict.fromkeys(
+                [
+                    *existing_no_proxy,
+                    *(host for host in no_proxy_hosts if host),
+                ]
+            )
+        )
+    env_vars["NO_PROXY"] = combined_no_proxy
+    env_vars["no_proxy"] = combined_no_proxy
+
+
+def configure_host_proxy_environment(
+    env_vars: MutableMapping[str, str],
+) -> None:
+    """Normalize proxy and CA bundle variables for host CLI network requests."""
+    if not _has_proxy_env_vars(env_vars):
+        return
+
+    configure_proxy_env_vars(
+        env_vars=env_vars, no_proxy_hosts=constants.HOST_NO_PROXY_HOSTS
+    )
+
+    ca_bundle = next(
+        (
+            env_vars[var]
+            for var in constants.HOST_CA_BUNDLE_ENV_VARS
+            if env_vars.get(var) and not os.path.isdir(env_vars[var])
+        ),
+        None,
+    )
+    if ca_bundle:
+        for var in constants.HOST_CA_BUNDLE_ENV_VARS:
+            if not env_vars.get(var):
+                env_vars[var] = ca_bundle

@@ -1082,6 +1082,118 @@ class TestEnvironment:
     @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
     @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
     @mock.patch("composer_local_dev.environment.get_image_mounts")
+    def test_create_airflow_container_with_proxy_env_vars(
+        self,
+        mocked_mounts,
+        mocked_resolve_kube_config_path,
+        mocked_resolve_gcloud_config_path,
+        default_env,
+    ):
+        mocked_resolve_kube_config_path.return_value = mock.Mock()
+        mocked_resolve_gcloud_config_path.return_value = mock.Mock()
+        default_env.environment_vars = {
+            "HTTP_PROXY": "http://host.docker.internal:8888",
+            "HTTPS_PROXY": "http://host.docker.internal:8888",
+        }
+
+        default_env.create_airflow_container()
+
+        container_env = (
+            default_env.docker_client.containers.create.call_args.kwargs[
+                "environment"
+            ]
+        )
+        assert container_env["HTTP_PROXY"] == "http://host.docker.internal:8888"
+        assert container_env["http_proxy"] == "http://host.docker.internal:8888"
+        assert (
+            container_env["HTTPS_PROXY"] == "http://host.docker.internal:8888"
+        )
+        assert (
+            container_env["https_proxy"] == "http://host.docker.internal:8888"
+        )
+        expected_no_proxy = (
+            "localhost,127.0.0.1,host.docker.internal,"
+            "composer-local-dev-db-my_env"
+        )
+        assert container_env["NO_PROXY"] == expected_no_proxy
+        assert container_env["no_proxy"] == expected_no_proxy
+
+    @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
+    @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
+    @mock.patch("composer_local_dev.environment.get_image_mounts")
+    def test_create_airflow_container_merges_docker_config_proxy(
+        self,
+        mocked_mounts,
+        mocked_resolve_kube_config_path,
+        mocked_resolve_gcloud_config_path,
+        default_env,
+    ):
+        mocked_resolve_kube_config_path.return_value = mock.Mock()
+        mocked_resolve_gcloud_config_path.return_value = mock.Mock()
+        default_env.docker_client.api._proxy_configs.get_environment.return_value = {
+            "HTTP_PROXY": "http://docker-proxy:8080",
+            "http_proxy": "http://docker-proxy:8080",
+            "NO_PROXY": "corp.internal",
+            "no_proxy": "corp.internal",
+        }
+
+        default_env.create_airflow_container()
+
+        container_env = (
+            default_env.docker_client.containers.create.call_args.kwargs[
+                "environment"
+            ]
+        )
+        assert container_env["HTTP_PROXY"] == "http://docker-proxy:8080"
+        assert container_env["http_proxy"] == "http://docker-proxy:8080"
+        expected_no_proxy = (
+            "corp.internal,localhost,127.0.0.1,host.docker.internal,"
+            "composer-local-dev-db-my_env"
+        )
+        assert container_env["NO_PROXY"] == expected_no_proxy
+        assert container_env["no_proxy"] == expected_no_proxy
+
+    @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
+    @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
+    @mock.patch("composer_local_dev.environment.get_image_mounts")
+    def test_create_airflow_container_env_vars_override_docker_config_proxy(
+        self,
+        mocked_mounts,
+        mocked_resolve_kube_config_path,
+        mocked_resolve_gcloud_config_path,
+        default_env,
+    ):
+        mocked_resolve_kube_config_path.return_value = mock.Mock()
+        mocked_resolve_gcloud_config_path.return_value = mock.Mock()
+        default_env.docker_client.api._proxy_configs.get_environment.return_value = {
+            "HTTP_PROXY": "http://docker-proxy:8080",
+            "http_proxy": "http://docker-proxy:8080",
+            "NO_PROXY": "corp.internal",
+            "no_proxy": "corp.internal",
+        }
+        default_env.environment_vars = {
+            "HTTP_PROXY": "http://override-proxy:9090",
+        }
+
+        default_env.create_airflow_container()
+
+        container_env = (
+            default_env.docker_client.containers.create.call_args.kwargs[
+                "environment"
+            ]
+        )
+        assert container_env["HTTP_PROXY"] == "http://override-proxy:9090"
+        assert container_env["http_proxy"] == "http://override-proxy:9090"
+        expected_no_proxy = (
+            "corp.internal,localhost,127.0.0.1,host.docker.internal,"
+            "composer-local-dev-db-my_env"
+        )
+        assert container_env["NO_PROXY"] == expected_no_proxy
+        assert container_env["no_proxy"] == expected_no_proxy
+
+    @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
+    @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
+    @mock.patch("composer_local_dev.environment.get_image_mounts")
     def test_create_db_container(
         self,
         mocked_mounts,

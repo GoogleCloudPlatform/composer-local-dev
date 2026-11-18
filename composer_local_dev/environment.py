@@ -1163,6 +1163,16 @@ class Environment:
         db_vars = db_extras["env_vars"]
         default_vars = self.get_default_environment_variables(db_vars)
         env_vars = {**default_vars, **self.environment_vars}
+        utils.merge_docker_config_proxy_env(
+            env_vars=env_vars, docker_client=self.docker_client
+        )
+        utils.configure_proxy_env_vars(
+            env_vars=env_vars,
+            no_proxy_hosts=(
+                *constants.CONTAINER_NO_PROXY_HOSTS,
+                self.db_container_name,
+            ),
+        )
         if (
             platform.system() == "Windows"
             and env_vars["COMPOSER_CONTAINER_RUN_AS_HOST_USER"] == "True"

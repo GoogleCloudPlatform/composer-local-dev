@@ -101,6 +101,26 @@ CA_BUNDLE_ENV_VARS = (
 )
 SUPPORTED_CERTIFICATE_EXTENSIONS = (".crt", ".pem", ".cer")
 
+# Proxy environment variables (lowercase variants are derived automatically)
+# and local hosts that must bypass corporate proxies so local Docker,
+# PostgreSQL, and Airflow Execution API traffic stay local.
+PROXY_ENV_VARS = (
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+)
+HOST_CA_BUNDLE_ENV_VARS = (
+    "SSL_CERT_FILE",
+    "REQUESTS_CA_BUNDLE",
+    "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH",
+)
+HOST_NO_PROXY_HOSTS = ("localhost", "127.0.0.1")
+CONTAINER_NO_PROXY_HOSTS = (
+    "localhost",
+    "127.0.0.1",
+    "host.docker.internal",
+)
+
 CREATE_MESSAGE_HINT = """
 Run following command to check how to create new environment:
   $ composer-dev create --help

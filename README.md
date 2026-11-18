@@ -765,6 +765,62 @@ optional. If no certificates are present, certificate installation is skipped.
 To apply changes to your certificates,
 [restart your local Airflow environment](#stop-or-restart-a-local-airflow-environments).
 
+### Configure a corporate inspection proxy
+
+If your network routes outbound traffic through a corporate TLS-inspecting
+proxy, configure both the host machine (for `composer-dev` CLI commands) and the
+local Airflow container (for package installation and DAG execution):
+
+1. **Configure the host environment** before running `composer-dev` commands
+   (such as `composer-dev list-available-versions`, `composer-dev create`, or
+   `composer-dev start`):
+
+   ```bash
+   export HTTP_PROXY="http://proxy.example.com:8080"
+   export HTTPS_PROXY="http://proxy.example.com:8080"
+   export SSL_CERT_FILE="/path/to/combined-ca-bundle.pem"
+   export CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE="/path/to/combined-ca-bundle.pem"
+   ```
+
+   Point `SSL_CERT_FILE` (and `CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE` if you run
+   `gcloud` directly) to a PEM bundle that contains both standard public root
+   CAs and your corporate root CA (for example,
+   `/etc/ssl/certs/ca-certificates.crt` on Debian/Ubuntu after installing your
+   corporate CA on the host). When proxy variables are set, `composer-dev`
+   automatically populates lowercase `http_proxy`, `https_proxy`, `all_proxy`,
+   and `no_proxy` variants, ensures `localhost` and `127.0.0.1` are in
+   `NO_PROXY`, and propagates `SSL_CERT_FILE` to `REQUESTS_CA_BUNDLE` and
+   `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH`.
+
+2. **Install the proxy root CA certificate in the local environment** by copying
+   your PEM-encoded corporate CA certificate into
+   `./composer/<local_environment_name>/certificates/` (see
+   [Install custom CA certificates](#install-custom-ca-certificates)).
+
+3. **Configure proxy variables for the Airflow container** in
+   `./composer/<local_environment_name>/variables.env`:
+
+   ```bash
+   HTTP_PROXY=http://proxy.example.com:8080
+   HTTPS_PROXY=http://proxy.example.com:8080
+   ```
+
+   If your proxy agent runs locally on the host machine, use
+   `http://host.docker.internal:<port>` instead of `localhost` or `127.0.0.1` so
+   the container can reach the host proxy.
+
+   When any proxy variable (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`,
+   `http_proxy`, `https_proxy`, or `all_proxy`) is set, the container
+   automatically syncs uppercase and lowercase proxy variables and appends
+   `localhost`, `127.0.0.1`, `host.docker.internal`, and
+   `composer-local-dev-db-<local_environment_name>` to `NO_PROXY` and
+   `no_proxy` (preserving any custom `NO_PROXY` entries you specify) so
+   internal Airflow, PostgreSQL, and local host-service traffic bypass the
+   proxy.
+
+4. Start or [restart your local Airflow environment](#stop-or-restart-a-local-airflow-environments)
+   to apply the configuration.
+
 ### Switch to a different Cloud Composer image
 
 You can use any Cloud Composer 2 image with Composer Local Development CLI

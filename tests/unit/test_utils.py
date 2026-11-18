@@ -415,3 +415,230 @@ def test_restart_docker_client(mock_sleep, mock_from_env):
     mock_old_client.close.assert_called_once()
     mock_new_client.ping.assert_called()
     assert returned_client is mock_new_client
+
+
+class TestProxyConfiguration:
+    def test_configure_proxy_env_vars_noop_without_proxy(self):
+        env_vars = {"FOO": "bar"}
+        utils.configure_proxy_env_vars(
+            env_vars=env_vars, no_proxy_hosts=("localhost", "127.0.0.1")
+        )
+        assert env_vars == {"FOO": "bar"}
+
+    def test_configure_proxy_env_vars_mirrors_cases_and_merges_no_proxy(self):
+        env_vars = {
+            "HTTP_PROXY": "http://proxy:8080",
+            "https_proxy": "http://proxy:8443",
+            "NO_PROXY": "corp.internal, localhost",
+            "no_proxy": "other.internal, corp.internal",
+        }
+        utils.configure_proxy_env_vars(
+            env_vars=env_vars,
+            no_proxy_hosts=(
+                "localhost",
+                "127.0.0.1",
+                "host.docker.internal",
+                "composer-local-dev-db-env1",
+            ),
+        )
+        assert env_vars["HTTP_PROXY"] == "http://proxy:8080"
+        assert env_vars["http_proxy"] == "http://proxy:8080"
+        assert env_vars["HTTPS_PROXY"] == "http://proxy:8443"
+        assert env_vars["https_proxy"] == "http://proxy:8443"
+        expected_no_proxy = (
+            "corp.internal,localhost,other.internal,127.0.0.1,"
+            "host.docker.internal,composer-local-dev-db-env1"
+        )
+        assert env_vars["NO_PROXY"] == expected_no_proxy
+        assert env_vars["no_proxy"] == expected_no_proxy
+
+    def test_configure_proxy_env_vars_preserves_distinct_case_values(self):
+        env_vars = {
+            "HTTP_PROXY": "http://upper-proxy:8080",
+            "http_proxy": "http://lower-proxy:8081",
+        }
+        utils.configure_proxy_env_vars(
+            env_vars=env_vars, no_proxy_hosts=("localhost",)
+        )
+        assert env_vars["HTTP_PROXY"] == "http://upper-proxy:8080"
+        assert env_vars["http_proxy"] == "http://lower-proxy:8081"
+
+    @pytest.mark.parametrize(
+        "env_vars",
+        [
+            {"HTTP_PROXY": "http://proxy:8080", "http_proxy": ""},
+            {"HTTP_PROXY": "", "http_proxy": "http://proxy:8080"},
+        ],
+    )
+    def test_configure_proxy_env_vars_populates_empty_case_variant(
+        self, env_vars
+    ):
+        utils.configure_proxy_env_vars(
+            env_vars=env_vars, no_proxy_hosts=("localhost",)
+        )
+        assert env_vars["HTTP_PROXY"] == "http://proxy:8080"
+        assert env_vars["http_proxy"] == "http://proxy:8080"
+
+    @pytest.mark.parametrize(
+        "no_proxy_vars",
+        [
+            {"NO_PROXY": "*"},
+            {"no_proxy": "*"},
+            {"NO_PROXY": "corp.internal, *"},
+            {"no_proxy": "corp.internal, *"},
+        ],
+    )
+    def test_configure_proxy_env_vars_preserves_wildcard_no_proxy(
+        self, no_proxy_vars
+    ):
+        env_vars = {"HTTP_PROXY": "http://proxy:8080", **no_proxy_vars}
+        utils.configure_proxy_env_vars(
+            env_vars=env_vars, no_proxy_hosts=("localhost", "127.0.0.1")
+        )
+        assert env_vars["NO_PROXY"] == "*"
+        assert env_vars["no_proxy"] == "*"
+
+    def test_configure_proxy_env_vars_supports_all_proxy(self):
+        env_vars = {"all_proxy": "http://proxy:8080"}
+        utils.configure_proxy_env_vars(
+            env_vars=env_vars, no_proxy_hosts=("localhost", "127.0.0.1")
+        )
+        assert env_vars["ALL_PROXY"] == "http://proxy:8080"
+        assert env_vars["all_proxy"] == "http://proxy:8080"
+        assert env_vars["NO_PROXY"] == "localhost,127.0.0.1"
+        assert env_vars["no_proxy"] == "localhost,127.0.0.1"
+
+    def test_configure_host_proxy_environment_propagates_ca_bundle(
+        self, tmp_path
+    ):
+        ca_bundle = tmp_path / "corp-ca.pem"
+        ca_bundle.write_text("dummy-pem", encoding="utf-8")
+        env_vars = {
+            "https_proxy": "http://proxy:8080",
+            "SSL_CERT_FILE": str(ca_bundle),
+        }
+        utils.configure_host_proxy_environment(env_vars)
+
+        assert env_vars["HTTPS_PROXY"] == "http://proxy:8080"
+        assert env_vars["https_proxy"] == "http://proxy:8080"
+        assert env_vars["NO_PROXY"] == "localhost,127.0.0.1"
+        assert env_vars["no_proxy"] == "localhost,127.0.0.1"
+        assert env_vars["SSL_CERT_FILE"] == str(ca_bundle)
+        assert env_vars["REQUESTS_CA_BUNDLE"] == str(ca_bundle)
+        assert env_vars["GRPC_DEFAULT_SSL_ROOTS_FILE_PATH"] == str(ca_bundle)
+
+    def test_configure_host_proxy_falls_back_from_directory_and_keeps_existing(
+        self, tmp_path
+    ):
+        ca_file = tmp_path / "requests-ca.pem"
+        ca_file.write_text("dummy-pem", encoding="utf-8")
+        existing_grpc_ca = tmp_path / "grpc-ca.pem"
+        existing_grpc_ca.write_text("dummy-pem", encoding="utf-8")
+
+        env_vars = {
+            "HTTPS_PROXY": "http://proxy:8080",
+            "SSL_CERT_FILE": str(tmp_path),
+            "REQUESTS_CA_BUNDLE": str(ca_file),
+        }
+        utils.configure_host_proxy_environment(env_vars)
+        assert env_vars["SSL_CERT_FILE"] == str(tmp_path)
+        assert env_vars["REQUESTS_CA_BUNDLE"] == str(ca_file)
+        assert env_vars["GRPC_DEFAULT_SSL_ROOTS_FILE_PATH"] == str(ca_file)
+
+        env_vars_with_existing = {
+            "HTTPS_PROXY": "http://proxy:8080",
+            "SSL_CERT_FILE": str(ca_file),
+            "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH": str(existing_grpc_ca),
+        }
+        utils.configure_host_proxy_environment(env_vars_with_existing)
+        assert env_vars_with_existing["REQUESTS_CA_BUNDLE"] == str(ca_file)
+        assert env_vars_with_existing[
+            "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH"
+        ] == str(existing_grpc_ca)
+
+    def test_configure_host_proxy_environment_noop_without_proxy(
+        self, tmp_path
+    ):
+        ca_bundle = tmp_path / "corp-ca.pem"
+        ca_bundle.write_text("dummy-pem", encoding="utf-8")
+        env_vars = {"SSL_CERT_FILE": str(ca_bundle)}
+        utils.configure_host_proxy_environment(env_vars)
+        assert env_vars == {"SSL_CERT_FILE": str(ca_bundle)}
+
+    def test_configure_host_proxy_skips_directory_ca_bundle(self, tmp_path):
+        env_vars = {
+            "HTTPS_PROXY": "http://proxy:8080",
+            "REQUESTS_CA_BUNDLE": str(tmp_path),
+        }
+        utils.configure_host_proxy_environment(env_vars)
+        assert env_vars["REQUESTS_CA_BUNDLE"] == str(tmp_path)
+        assert "SSL_CERT_FILE" not in env_vars
+        assert "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH" not in env_vars
+
+    def test_merge_docker_config_proxy_env_merges_and_respects_overrides(self):
+        mock_client = MagicMock()
+        mock_client.api._proxy_configs.get_environment.return_value = {
+            "HTTP_PROXY": "http://docker-proxy:8080",
+            "http_proxy": "http://docker-proxy:8080",
+            "HTTPS_PROXY": "http://docker-proxy:8443",
+            "https_proxy": "http://docker-proxy:8443",
+            "NO_PROXY": "corp.internal",
+            "no_proxy": "corp.internal",
+        }
+        env_vars = {"HTTP_PROXY": "http://override:9090"}
+
+        utils.merge_docker_config_proxy_env(
+            env_vars=env_vars, docker_client=mock_client
+        )
+
+        assert env_vars["HTTP_PROXY"] == "http://override:9090"
+        assert "http_proxy" not in env_vars
+        assert env_vars["HTTPS_PROXY"] == "http://docker-proxy:8443"
+        assert env_vars["https_proxy"] == "http://docker-proxy:8443"
+        assert env_vars["NO_PROXY"] == "corp.internal"
+        assert env_vars["no_proxy"] == "corp.internal"
+
+    def test_merge_docker_config_proxy_env_propagates_empty_disable(self):
+        mock_client = MagicMock()
+        mock_client.api._proxy_configs.get_environment.return_value = {
+            "HTTP_PROXY": "http://docker-proxy:8080",
+            "http_proxy": "http://docker-proxy:8080",
+            "HTTPS_PROXY": "http://docker-proxy:8443",
+            "https_proxy": "http://docker-proxy:8443",
+        }
+        env_vars = {"HTTP_PROXY": ""}
+
+        utils.merge_docker_config_proxy_env(
+            env_vars=env_vars, docker_client=mock_client
+        )
+
+        assert env_vars["HTTP_PROXY"] == ""
+        assert env_vars["http_proxy"] == ""
+        assert env_vars["HTTPS_PROXY"] == "http://docker-proxy:8443"
+        assert env_vars["https_proxy"] == "http://docker-proxy:8443"
+
+    @pytest.mark.parametrize(
+        "docker_client",
+        [
+            None,
+            MagicMock(api=MagicMock(_proxy_configs=None)),
+            MagicMock(
+                api=MagicMock(_proxy_configs=MagicMock(get_environment="nope"))
+            ),
+            MagicMock(
+                api=MagicMock(
+                    _proxy_configs=MagicMock(
+                        get_environment=MagicMock(return_value=["not-a-dict"])
+                    )
+                )
+            ),
+        ],
+    )
+    def test_merge_docker_config_proxy_env_early_return_guards(
+        self, docker_client
+    ):
+        env_vars = {"FOO": "bar"}
+        utils.merge_docker_config_proxy_env(
+            env_vars=env_vars, docker_client=docker_client
+        )
+        assert env_vars == {"FOO": "bar"}
