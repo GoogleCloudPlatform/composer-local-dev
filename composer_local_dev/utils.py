@@ -379,6 +379,17 @@ def is_podman_windows(client: docker.DockerClient) -> bool:
     if not is_windows_os():
         return False
 
+    return is_podman(client)
+
+
+@cache
+def is_podman(client: docker.DockerClient) -> bool:
+    """
+    Verify if the active container engine is Podman.
+
+    Returns:
+        bool: True if the Docker-compatible API is served by Podman.
+    """
     try:
         version_info = client.version()
         for component in version_info.get("Components", []):
@@ -388,10 +399,28 @@ def is_podman_windows(client: docker.DockerClient) -> bool:
         # for old podman version
         if "podman" in version_info.get("Version", "").lower():
             return True
-    except Exception as e:
+    except Exception:
         return False
 
     return False
+
+
+@cache
+def is_rootless_podman(client: docker.DockerClient) -> bool:
+    """
+    Verify if the active container engine is Podman running in rootless mode.
+
+    Returns:
+        bool: True if the engine is Podman and reports the rootless security option.
+    """
+    if not is_podman(client):
+        return False
+
+    try:
+        security_options = client.info().get("SecurityOptions") or []
+        return any("rootless" in str(opt).lower() for opt in security_options)
+    except Exception:
+        return False
 
 
 def enforce_podman_volume_type(mounts: list) -> None:

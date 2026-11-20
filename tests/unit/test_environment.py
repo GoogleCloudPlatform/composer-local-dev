@@ -940,6 +940,51 @@ class TestEnvironment:
             extra_hosts={"host.docker.internal": "host-gateway"},
         )
 
+    @pytest.mark.skipif(
+        platform.system() == "Windows",
+        reason="COMPOSER_CONTAINER_RUN_AS_HOST_USER is unsupported on Windows",
+    )
+    @pytest.mark.parametrize(
+        "run_as_host_user, rootless_podman, custom_host_uid, expect_root",
+        [
+            ("True", True, False, True),
+            ("True", False, False, False),
+            ("False", True, False, False),
+            ("True", True, True, False),
+        ],
+    )
+    @mock.patch("composer_local_dev.environment.utils.is_rootless_podman")
+    @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
+    @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
+    @mock.patch("composer_local_dev.environment.get_image_mounts")
+    def test_create_airflow_container_rootless_podman_host_uid(
+        self,
+        mocked_mounts,
+        mocked_resolve_kube_config_path,
+        mocked_resolve_gcloud_config_path,
+        mocked_is_rootless_podman,
+        run_as_host_user,
+        rootless_podman,
+        custom_host_uid,
+        expect_root,
+        default_env,
+    ):
+        mocked_is_rootless_podman.return_value = rootless_podman
+        default_env.environment_vars = {
+            "COMPOSER_CONTAINER_RUN_AS_HOST_USER": run_as_host_user
+        }
+        expected_uid = str(os.getuid())
+        if custom_host_uid:
+            expected_uid = str(os.getuid() + 1)
+            default_env.environment_vars["COMPOSER_HOST_USER_ID"] = expected_uid
+        if expect_root:
+            expected_uid = "0"
+        default_env.create_container = mock.Mock()
+        with mock.patch("composer_local_dev.environment.copy_to_container"):
+            default_env.create_airflow_container()
+        kwargs = default_env.create_container.call_args.kwargs
+        assert kwargs["environment"]["COMPOSER_HOST_USER_ID"] == expected_uid
+
     @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
     @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
     @mock.patch("composer_local_dev.environment.get_image_mounts")

@@ -367,6 +367,40 @@ def test_is_podman_windows_detect_podman_on_windows(mocked_os_check):
     assert utils.is_podman_windows(mock_client) is True
 
 
+def test_is_podman_detects_podman():
+    mock_client = MagicMock()
+    mock_client.version.return_value = {
+        "Components": [{"Name": "Podman Engine", "Version": "5.1.1"}]
+    }
+    assert utils.is_podman(mock_client) is True
+
+
+def test_is_podman_false_for_docker():
+    mock_client = MagicMock()
+    mock_client.version.return_value = {
+        "Version": "27.0.3",
+        "Components": [{"Name": "Engine", "Version": "27.0.3"}],
+    }
+    assert utils.is_podman(mock_client) is False
+
+
+@pytest.mark.parametrize(
+    "component, security_options, expected",
+    [
+        ("Podman Engine", ["name=seccomp", "name=rootless"], True),
+        ("Podman Engine", ["name=seccomp"], False),
+        ("Engine", ["name=seccomp", "name=rootless"], False),
+    ],
+)
+def test_is_rootless_podman(component, security_options, expected):
+    mock_client = MagicMock()
+    mock_client.version.return_value = {
+        "Components": [{"Name": component, "Version": "1.0"}]
+    }
+    mock_client.info.return_value = {"SecurityOptions": security_options}
+    assert utils.is_rootless_podman(mock_client) is expected
+
+
 @patch("docker.from_env")
 @patch("time.sleep")
 def test_restart_docker_client(mock_sleep, mock_from_env):

@@ -1097,6 +1097,17 @@ class Environment:
             "detach": True,
             "extra_hosts": {"host.docker.internal": "host-gateway"},
         }
+        if env_vars[
+            "COMPOSER_CONTAINER_RUN_AS_HOST_USER"
+        ] == "True" and utils.is_rootless_podman(self.docker_client):
+            # Rootless Podman maps the host user to container UID 0 (other UIDs
+            # map to subuids), so run Airflow as UID 0 to act as the host user.
+            if env_vars["COMPOSER_HOST_USER_ID"] == str(os.getuid()):
+                LOG.debug(
+                    "Rootless Podman detected: running Airflow as container "
+                    "UID 0, which is mapped to the host user."
+                )
+                env_vars["COMPOSER_HOST_USER_ID"] = "0"
         try:
             container = self.create_container(**container_kwargs)
         except docker_errors.APIError as err:
