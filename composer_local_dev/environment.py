@@ -1032,7 +1032,7 @@ class Environment:
     def create_airflow_container(self):
         """Creates a container with the Airflow components.
 
-        The Airflow image is pulled only if it is not available locally.
+        Expects the Airflow image to already be available locally.
         Raises when docker container with the same name already exists.
         """
         LOG.debug("Creating container")
@@ -1093,25 +1093,7 @@ class Environment:
             "extra_hosts": {"host.docker.internal": "host-gateway"},
         }
         try:
-            try:
-                container = self.create_container(**container_kwargs)
-            except docker_errors.ImageNotFound:
-                LOG.debug(
-                    "Failed to create container with ImageNotFound error. "
-                    "Pulling the image..."
-                )
-                self.pull_image()
-
-                # WORKAROUND: Podman WSL2 suffers from memory inflation and leaks
-                # during heavy SDK operations.
-                # Closing client triggers immediate garbage collection of the underlying connection pools,
-                # this prevent Out-Of-Memory threshold.
-                if utils.is_podman_windows(self.docker_client):
-                    self.docker_client = utils.restart_docker_client(
-                        self.docker_client
-                    )
-
-                container = self.create_container(**container_kwargs)
+            container = self.create_container(**container_kwargs)
         except docker_errors.APIError as err:
             error = f"Failed to create container with an error: {err}"
             if is_mount_permission_error(err):
@@ -1126,7 +1108,7 @@ class Environment:
     def create_db_container(self):
         """Creates docker container for database.
 
-        The database image is pulled only if it is not available locally.
+        Expects the database image to already be available locally.
         Raises when docker container with the same name already exists.
         """
         db_extras = self.database_extras
@@ -1159,15 +1141,7 @@ class Environment:
             "detach": True,
         }
         try:
-            try:
-                return self.create_container(**container_kwargs)
-            except docker_errors.ImageNotFound:
-                LOG.debug(
-                    "Failed to create database container with ImageNotFound "
-                    "error. Pulling the database image..."
-                )
-                self.pull_db_image()
-                return self.create_container(**container_kwargs)
+            return self.create_container(**container_kwargs)
         except docker_errors.APIError as err:
             error = (
                 f"Failed to create container for database with an error: {err}"
@@ -1193,6 +1167,26 @@ class Environment:
         except docker.errors.NotFound as _:
             return None
 
+    def is_image_cached(self, image_tag: str) -> bool:
+        """Returns whether a Docker image is already available locally."""
+        try:
+            self.docker_client.images.get(image_tag)
+            return True
+        except docker_errors.ImageNotFound:
+            return False
+        except docker_errors.APIError as err:
+            error = f"Failed to check local Docker image ({image_tag}): {err}"
+            raise errors.EnvironmentStartError(error) from None
+
+    def ensure_images_pulled(self) -> None:
+        """Pull required Docker images if they are not already cached locally."""
+        if not self.is_database_sqlite3 and not self.is_image_cached(
+            self.db_image_tag
+        ):
+            self.pull_db_image()
+        if not self.is_image_cached(self.image_tag):
+            self.pull_image()
+
     def pull_image(self):
         """Pull Composer docker image."""
         try:
@@ -1202,6 +1196,13 @@ class Environment:
         except (docker_errors.ImageNotFound, docker_errors.APIError):
             logging.debug("Failed to pull composer image.", exc_info=True)
             raise errors.ImageNotFoundError(self.image_version) from None
+
+        # WORKAROUND: Podman WSL2 suffers from memory inflation and leaks
+        # during heavy SDK operations.
+        # Closing client triggers immediate garbage collection of the underlying connection pools,
+        # this prevent Out-Of-Memory threshold.
+        if utils.is_podman_windows(self.docker_client):
+            self.docker_client = utils.restart_docker_client(self.docker_client)
 
     def pull_db_image(self):
         try:
@@ -1476,6 +1477,8 @@ class Environment:
             constraints=self.constraints_file,
             certificates_dir=self.env_dir_path / "certificates",
         )
+
+        self.ensure_images_pulled()
 
         start_time = time.time()
 
