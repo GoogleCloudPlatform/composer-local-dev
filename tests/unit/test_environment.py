@@ -831,6 +831,7 @@ class TestEnvironment:
             "COMPOSER_PYTHON_VERSION": "3",
             "GCP_PROJECT": default_env.project_id,
             "GOOGLE_CLOUD_PROJECT": default_env.project_id,
+            "CLOUDSDK_CORE_DISABLE_FILE_LOGGING": "True",
             "DAGS_FOLDER": "/home/airflow/gcs/dags",
             "COMPOSER_LOCATION": default_env.location,
             "COMPOSER_ENVIRONMENT": "my_env",
@@ -871,6 +872,26 @@ class TestEnvironment:
     @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
     @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
     @mock.patch("composer_local_dev.environment.get_image_mounts")
+    def test_create_airflow_container_gcloud_file_logging_can_be_enabled(
+        self,
+        mocked_mounts,
+        mocked_resolve_kube_config_path,
+        mocked_resolve_gcloud_config_path,
+        default_env,
+    ):
+        default_env.environment_vars = {
+            "CLOUDSDK_CORE_DISABLE_FILE_LOGGING": "False"
+        }
+        default_env.create_airflow_container()
+        create_kwargs = (
+            default_env.docker_client.containers.create.call_args.kwargs
+        )
+        environment = create_kwargs["environment"]
+        assert environment["CLOUDSDK_CORE_DISABLE_FILE_LOGGING"] == "False"
+
+    @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
+    @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
+    @mock.patch("composer_local_dev.environment.get_image_mounts")
     def test_create_airflow_container_with_custom_limits(
         self,
         mocked_mounts,
@@ -903,6 +924,7 @@ class TestEnvironment:
             "COMPOSER_PYTHON_VERSION": "3",
             "GCP_PROJECT": default_env.project_id,
             "GOOGLE_CLOUD_PROJECT": default_env.project_id,
+            "CLOUDSDK_CORE_DISABLE_FILE_LOGGING": "True",
             "DAGS_FOLDER": "/home/airflow/gcs/dags",
             "COMPOSER_LOCATION": default_env.location,
             "COMPOSER_ENVIRONMENT": "my_env",
@@ -1702,6 +1724,7 @@ class TestEnvironment:
             "COMPOSER_PYTHON_VERSION": "3",
             "GCP_PROJECT": "123",
             "GOOGLE_CLOUD_PROJECT": "123",
+            "CLOUDSDK_CORE_DISABLE_FILE_LOGGING": "True",
             "DAGS_FOLDER": "/home/airflow/gcs/dags",
             "COMPOSER_LOCATION": "eu-west",
             "COMPOSER_ENVIRONMENT": "env_name",
@@ -1769,6 +1792,7 @@ class TestEnvironment:
             "COMPOSER_PYTHON_VERSION": "3",
             "GCP_PROJECT": "123",
             "GOOGLE_CLOUD_PROJECT": "123",
+            "CLOUDSDK_CORE_DISABLE_FILE_LOGGING": "True",
             "DAGS_FOLDER": "/home/airflow/gcs/dags",
             "COMPOSER_LOCATION": "eu-west",
             "COMPOSER_ENVIRONMENT": "env_name",

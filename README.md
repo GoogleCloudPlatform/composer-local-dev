@@ -104,6 +104,13 @@ Cloud Storage bucket, then this account must have permissions to
 access the bucket. This is different from Cloud Composer environments, where an
 environment's service account makes the calls.
 
+The tool mounts your gcloud configuration directory in the container of your
+local Airflow environment. gcloud commands that run in the container, including
+commands in DAGs, don't write log files to this directory. To enable logging to
+files, set `CLOUDSDK_CORE_DISABLE_FILE_LOGGING=False` in the
+[environment variables](#configure-environment-variables) of your local Airflow
+environment.
+
 ## Install from the source code
 
 1. Clone this repository

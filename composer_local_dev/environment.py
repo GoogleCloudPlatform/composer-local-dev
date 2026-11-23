@@ -926,6 +926,10 @@ class Environment:
             ),
             "GCP_PROJECT": self.project_id,
             "GOOGLE_CLOUD_PROJECT": self.project_id,
+            # The host's gcloud configuration directory is mounted in the
+            # container. Without this, gcloud run in the container, also as
+            # root, writes its log files to the host.
+            "CLOUDSDK_CORE_DISABLE_FILE_LOGGING": "True",
             "COMPOSER_EDITABLE_DEPENDENCIES": ":".join(editable_deps_paths),
             **ca_bundle_variables,
             **default_db_variables,
