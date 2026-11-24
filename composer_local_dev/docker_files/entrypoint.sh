@@ -201,7 +201,7 @@ main() {
   sudo chmod +x $run_as_user
 
   if [[ -n "$PGDATA" ]]; then
-    sudo chmod -R o+xrw $PGDATA
+    sudo chmod -R go+xrw $PGDATA
   fi
 
   # In Airflow 3, the airflow process needs access to create files in FAST_API_DIR
