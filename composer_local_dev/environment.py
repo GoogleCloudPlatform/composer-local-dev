@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import getpass
+import hashlib
 import io
 import json
 import logging
@@ -909,6 +910,54 @@ class Environment:
 
         return env_vars
 
+    def compute_dependencies_hash(self) -> str:
+        """Return a hash of all inputs that affect PyPI package installation.
+
+        The hash covers the Composer image tag, the requirements.txt,
+        constraints.txt, and pip.conf files, the names and contents of custom
+        CA certificates, and environment variables that start with PIP_, which
+        override options from pip.conf. Line endings in the files are
+        normalized, so converting them between CRLF and LF doesn't change the
+        hash.
+        """
+        hasher = hashlib.sha256()
+
+        def add(name: str, content: bytes) -> None:
+            # Length-prefix each field, so different inputs can't produce the
+            # same stream of bytes.
+            for field in (name.encode("utf-8", "surrogateescape"), content):
+                hasher.update(len(field).to_bytes(8, "big"))
+                hasher.update(field)
+
+        def read_normalized(path: pathlib.Path) -> bytes:
+            if not path.is_file():
+                return b""
+            return path.read_bytes().replace(b"\r\n", b"\n").strip()
+
+        add("image_tag", self.image_tag.encode("utf-8"))
+        add("requirements.txt", read_normalized(self.requirements_file))
+        add("constraints.txt", read_normalized(self.constraints_file))
+        add("pip.conf", read_normalized(self.env_dir_path / "pip.conf"))
+        for key, value in sorted(self.environment_vars.items()):
+            if key.startswith("PIP_"):
+                add(f"env:{key}", value.encode("utf-8"))
+        certificates_dir = self.env_dir_path / "certificates"
+        if certificates_dir.is_dir():
+            # Sort by name, because Path ordering ignores case on Windows.
+            for cert_file in sorted(
+                certificates_dir.iterdir(), key=lambda path: path.name
+            ):
+                if (
+                    cert_file.is_file()
+                    and cert_file.suffix.lower()
+                    in constants.SUPPORTED_CERTIFICATE_EXTENSIONS
+                ):
+                    add(
+                        f"certificates/{cert_file.name}",
+                        read_normalized(cert_file),
+                    )
+        return hasher.hexdigest()
+
     def get_default_environment_variables(
         self, default_db_variables: Dict[str, str]
     ) -> Dict:
@@ -930,6 +979,7 @@ class Environment:
             "COMPOSER_LOCAL_DEV": "True",
             "COMPOSER_IMAGE_VERSION": self.image_version,
             "COMPOSER_PYTHON_VERSION": "3",
+            constants.DEPS_HASH_ENV_VAR: self.compute_dependencies_hash(),
             # By default, the container runs as the user `airflow` with UID 999. Set
             # this env variable to "True" to make it run as the current host user.
             "COMPOSER_CONTAINER_RUN_AS_HOST_USER": "False",

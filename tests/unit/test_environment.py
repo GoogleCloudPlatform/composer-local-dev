@@ -829,6 +829,7 @@ class TestEnvironment:
             "AIRFLOW__WEBSERVER__EXPOSE_CONFIG": "true",
             "AIRFLOW__WEBSERVER__RELOAD_ON_PLUGIN_CHANGE": "True",
             "COMPOSER_LOCAL_DEV": "True",
+            constants.DEPS_HASH_ENV_VAR: default_env.compute_dependencies_hash(),
             "COMPOSER_IMAGE_VERSION": default_env.image_version,
             "COMPOSER_PYTHON_VERSION": "3",
             "GCP_PROJECT": default_env.project_id,
@@ -924,6 +925,7 @@ class TestEnvironment:
             "AIRFLOW__WEBSERVER__EXPOSE_CONFIG": "true",
             "AIRFLOW__WEBSERVER__RELOAD_ON_PLUGIN_CHANGE": "True",
             "COMPOSER_LOCAL_DEV": "True",
+            constants.DEPS_HASH_ENV_VAR: default_env.compute_dependencies_hash(),
             "COMPOSER_IMAGE_VERSION": default_env.image_version,
             "COMPOSER_PYTHON_VERSION": "3",
             "GCP_PROJECT": default_env.project_id,
@@ -1843,6 +1845,9 @@ class TestEnvironment:
             environment_vars=None,
             database_engine=constants.DatabaseEngine.postgresql,
         )
+        expected_vars[constants.DEPS_HASH_ENV_VAR] = (
+            env.compute_dependencies_hash()
+        )
         default_vars = env.get_default_environment_variables(db_vars)
         actual_vars = {**default_vars, **extra_vars}
         assert expected_vars == actual_vars
@@ -1912,9 +1917,188 @@ class TestEnvironment:
             environment_vars=None,
             database_engine=constants.DatabaseEngine.postgresql,
         )
+        expected_vars[constants.DEPS_HASH_ENV_VAR] = (
+            env.compute_dependencies_hash()
+        )
         default_vars = env.get_default_environment_variables(db_vars)
         actual_vars = {**default_vars, **extra_vars}
         assert expected_vars == actual_vars
+
+    @staticmethod
+    def write_dependency_inputs(env_dir: pathlib.Path, newline: str = "\n"):
+        files = {
+            "requirements.txt": "numpy==1.26.4\npandas==2.2.2\n",
+            "constraints.txt": "numpy<2\n",
+            "pip.conf": "[global]\nindex-url = https://example.com/simple/\n",
+            "certificates/a.crt": "-----BEGIN CERTIFICATE-----\nAAA\n",
+        }
+        for name, content in files.items():
+            path = env_dir / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content.replace("\n", newline).encode())
+
+    def test_compute_dependencies_hash_is_deterministic(self, default_env):
+        self.write_dependency_inputs(default_env.env_dir_path)
+
+        deps_hash = default_env.compute_dependencies_hash()
+
+        assert re.fullmatch("[0-9a-f]{64}", deps_hash)
+        assert default_env.compute_dependencies_hash() == deps_hash
+        self.write_dependency_inputs(default_env.env_dir_path, newline="\r\n")
+        assert default_env.compute_dependencies_hash() == deps_hash
+
+    def test_compute_dependencies_hash_without_dependency_files(
+        self, default_env
+    ):
+        deps_hash = default_env.compute_dependencies_hash()
+
+        assert re.fullmatch("[0-9a-f]{64}", deps_hash)
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            lambda env: (env.env_dir_path / "requirements.txt").write_text(
+                "numpy==1.26.4\npandas==2.2.3\n"
+            ),
+            lambda env: (env.env_dir_path / "constraints.txt").write_text(
+                "numpy<1.27\n"
+            ),
+            lambda env: (env.env_dir_path / "pip.conf").write_text(
+                "[global]\nindex-url = https://example.org/simple/\n"
+            ),
+            lambda env: (env.env_dir_path / "pip.conf").unlink(),
+            lambda env: (
+                env.env_dir_path / "certificates" / "a.crt"
+            ).write_text("-----BEGIN CERTIFICATE-----\nBBB\n"),
+            lambda env: (
+                env.env_dir_path / "certificates" / "b.pem"
+            ).write_text("-----BEGIN CERTIFICATE-----\nCCC\n"),
+            lambda env: (env.env_dir_path / "certificates" / "a.crt").rename(
+                env.env_dir_path / "certificates" / "c.cer"
+            ),
+            lambda env: (
+                env.env_dir_path / "certificates" / "d.CRT"
+            ).write_text("-----BEGIN CERTIFICATE-----\nDDD\n"),
+            lambda env: setattr(env, "image_tag", "example.com/image:other"),
+            lambda env: env.environment_vars.update(
+                PIP_INDEX_URL="https://example.org/simple/"
+            ),
+        ],
+        ids=[
+            "requirements",
+            "constraints",
+            "pip_conf",
+            "pip_conf_removed",
+            "certificate_content",
+            "certificate_added",
+            "certificate_renamed",
+            "certificate_added_with_uppercase_extension",
+            "image_tag",
+            "pip_environment_variable",
+        ],
+    )
+    def test_compute_dependencies_hash_changes_with_input(
+        self, default_env, change
+    ):
+        self.write_dependency_inputs(default_env.env_dir_path)
+        deps_hash = default_env.compute_dependencies_hash()
+
+        change(default_env)
+
+        assert default_env.compute_dependencies_hash() != deps_hash
+
+    def test_compute_dependencies_hash_ignores_other_files_in_certificates(
+        self, default_env
+    ):
+        self.write_dependency_inputs(default_env.env_dir_path)
+        deps_hash = default_env.compute_dependencies_hash()
+
+        (default_env.env_dir_path / "certificates" / "README.txt").write_text(
+            "Not a certificate"
+        )
+
+        assert default_env.compute_dependencies_hash() == deps_hash
+
+    def test_compute_dependencies_hash_ignores_certificate_listing_order(
+        self, default_env
+    ):
+        self.write_dependency_inputs(default_env.env_dir_path)
+        certificates_dir = default_env.env_dir_path / "certificates"
+        (certificates_dir / "b.pem").write_text("BBB")
+        (certificates_dir / "C.cer").write_text("CCC")
+        deps_hash = default_env.compute_dependencies_hash()
+        iterdir = pathlib.Path.iterdir
+
+        with mock.patch.object(
+            pathlib.Path,
+            "iterdir",
+            autospec=True,
+            side_effect=lambda path: reversed(list(iterdir(path))),
+        ):
+            assert default_env.compute_dependencies_hash() == deps_hash
+
+    def test_compute_dependencies_hash_ignores_other_environment_variables(
+        self, default_env
+    ):
+        default_env.environment_vars = {
+            "PIP_INDEX_URL": "https://example.com/simple/",
+            "PIP_TIMEOUT": "60",
+        }
+        deps_hash = default_env.compute_dependencies_hash()
+
+        default_env.environment_vars = {
+            "OTHER_VARIABLE": "1",
+            "PIP_TIMEOUT": "60",
+            "PIP_INDEX_URL": "https://example.com/simple/",
+        }
+
+        assert default_env.compute_dependencies_hash() == deps_hash
+
+    def test_default_environment_variables_include_dependencies_hash(
+        self, default_env
+    ):
+        env_vars = default_env.get_default_environment_variables({})
+
+        assert (
+            env_vars[constants.DEPS_HASH_ENV_VAR]
+            == default_env.compute_dependencies_hash()
+        )
+
+    @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
+    @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
+    @mock.patch("composer_local_dev.environment.get_image_mounts")
+    def test_dependencies_hash_cannot_be_overridden_by_user(
+        self,
+        mocked_mounts,
+        mocked_resolve_kube_config_path,
+        mocked_resolve_gcloud_config_path,
+        default_env,
+    ):
+        default_env.env_dir_path.mkdir(parents=True)
+        (default_env.env_dir_path / "variables.env").write_text(
+            f"{constants.DEPS_HASH_ENV_VAR}=user-value\nOTHER_VARIABLE=1\n"
+        )
+
+        env_vars = environment.load_environment_variables(
+            default_env.env_dir_path
+        )
+
+        assert env_vars == {"OTHER_VARIABLE": "1"}
+        assert (
+            environment.filter_not_modifiable_env_vars(
+                {constants.DEPS_HASH_ENV_VAR: "user-value"}
+            )
+            == {}
+        )
+        default_env.environment_vars = env_vars
+        default_env.create_airflow_container()
+        create_kwargs = (
+            default_env.docker_client.containers.create.call_args.kwargs
+        )
+        assert (
+            create_kwargs["environment"][constants.DEPS_HASH_ENV_VAR]
+            == default_env.compute_dependencies_hash()
+        )
 
 
 def get_container_logs_mock(log_lines, status="running"):

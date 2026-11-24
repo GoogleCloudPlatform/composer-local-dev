@@ -351,8 +351,11 @@ CPU_LIMIT_EXCEEDS_AVAILABLE_WARNING = (
     "CPUs available to the container engine. Limiting the container to "
     "{available_cpus} CPUs."
 )
+# Hash of all inputs that affect installation of PyPI packages in the container.
+DEPS_HASH_ENV_VAR = "COMPOSER_DEPS_HASH"
 NOT_MODIFIABLE_ENVIRONMENT_VARIABLES = {
     "AIRFLOW_HOME",
+    DEPS_HASH_ENV_VAR,
 }
 # The following environment variables can only be used with the given possible values
 STRICT_ENVIRONMENT_VARIABLES = {
