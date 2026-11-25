@@ -812,6 +812,7 @@ class TestEnvironment:
     ):
         mocked_resolve_kube_config_path.return_value = mock.Mock()
         mocked_resolve_gcloud_config_path.return_value = mock.Mock()
+        default_env.docker_client.info.return_value = {"NCPU": 8}
         default_env.create_airflow_container()
         ports = {
             f"8080/tcp": default_env.port,
@@ -864,7 +865,7 @@ class TestEnvironment:
             mounts=mocked_mounts(),
             ports=ports,
             mem_limit=constants.DOCKER_CONTAINER_MEMORY_LIMIT,
-            cpu_count=constants.DOCKER_CONTAINER_CPU_COUNT,
+            nano_cpus=2_000_000_000,
             detach=True,
             extra_hosts={"host.docker.internal": "host-gateway"},
         )
@@ -905,6 +906,7 @@ class TestEnvironment:
         custom_cpu_count = 4
         default_env.container_memory_limit = custom_mem_limit
         default_env.container_cpu_count = custom_cpu_count
+        default_env.docker_client.info.return_value = {"NCPU": 8}
         default_env.create_airflow_container()
         ports = {
             f"8080/tcp": default_env.port,
@@ -957,10 +959,76 @@ class TestEnvironment:
             mounts=mocked_mounts(),
             ports=ports,
             mem_limit=custom_mem_limit,
-            cpu_count=custom_cpu_count,
+            nano_cpus=4_000_000_000,
             detach=True,
             extra_hosts={"host.docker.internal": "host-gateway"},
         )
+
+    @pytest.mark.parametrize(
+        "cpu_count, engine_info, expected_nano_cpus",
+        [
+            (None, {"NCPU": 8}, 2_000_000_000),
+            (4, {"NCPU": 8}, 4_000_000_000),
+            (1.5, {"NCPU": 8}, 1_500_000_000),
+            # 0 means no limit, it must not fall back to the default limit
+            (0, {"NCPU": 8}, None),
+            # Limit higher than the CPUs of the engine is lowered to fit
+            (4, {"NCPU": 2}, 2_000_000_000),
+            # The engine does not report the number of CPUs
+            (4, {}, 4_000_000_000),
+        ],
+    )
+    def test_get_container_nano_cpus(
+        self, cpu_count, engine_info, expected_nano_cpus, default_env
+    ):
+        default_env.container_cpu_count = cpu_count
+        default_env.docker_client.info.return_value = engine_info
+        nano_cpus = default_env.get_container_nano_cpus()
+        assert nano_cpus == expected_nano_cpus
+        # The container engine API accepts only integers
+        assert nano_cpus is None or type(nano_cpus) is int
+
+    @pytest.mark.parametrize(
+        "cpu_count, expected_warning",
+        [
+            (4.0, "The CPU limit of 4 CPUs is higher than the 2 CPUs"),
+            (2.5, "The CPU limit of 2.5 CPUs is higher than the 2 CPUs"),
+        ],
+    )
+    def test_get_container_nano_cpus_warns_when_limit_is_lowered(
+        self, cpu_count, expected_warning, default_env, caplog
+    ):
+        default_env.container_cpu_count = cpu_count
+        default_env.docker_client.info.return_value = {"NCPU": 2}
+        with caplog.at_level("WARNING"):
+            default_env.get_container_nano_cpus()
+        assert expected_warning in caplog.text
+
+    def test_get_container_nano_cpus_does_not_warn_when_limit_fits(
+        self, default_env, caplog
+    ):
+        default_env.container_cpu_count = 4
+        default_env.docker_client.info.return_value = {"NCPU": 8}
+        with caplog.at_level("WARNING"):
+            default_env.get_container_nano_cpus()
+        assert caplog.text == ""
+
+    @mock.patch("composer_local_dev.utils.resolve_gcloud_config_path")
+    @mock.patch("composer_local_dev.utils.resolve_kube_config_path")
+    @mock.patch("composer_local_dev.environment.get_image_mounts")
+    def test_create_airflow_container_without_cpu_limit(
+        self,
+        mocked_mounts,
+        mocked_resolve_kube_config_path,
+        mocked_resolve_gcloud_config_path,
+        default_env,
+    ):
+        default_env.container_cpu_count = 0
+        default_env.docker_client.info.return_value = {"NCPU": 8}
+        default_env.create_airflow_container()
+        create_call = default_env.docker_client.containers.create.call_args
+        assert create_call.kwargs["nano_cpus"] is None
+        assert "cpu_count" not in create_call.kwargs
 
     @pytest.mark.skipif(
         platform.system() == "Windows",
@@ -2778,6 +2846,60 @@ class TestEnvironmentConfig:
         with pytest.raises(errors.FailedToParseConfigParamIntRangeError) as err:
             environment.EnvironmentConfig(tmp_path, None, None)
             assert str(err) == exp_error
+
+    @mock.patch(
+        "composer_local_dev.environment.EnvironmentConfig.load_configuration_from_file"
+    )
+    @pytest.mark.parametrize(
+        "value, expected_cpu_count",
+        [
+            (None, None),
+            # Environments created by the earlier versions store a string
+            ("4", 4.0),
+            (1.5, 1.5),
+            (0, 0.0),
+        ],
+    )
+    def test_cpu_count(
+        self, mocked_load_conf, tmp_path, value, expected_cpu_count
+    ):
+        config = {
+            "composer_image_version": "composer-2.0.25-airflow-2.2.5",
+            "composer_location": "us-central1",
+            "composer_project_id": "project",
+            "dags_path": "/dags/",
+            "plugins_path": "/plugins/",
+            "dag_dir_list_interval": 10,
+            "port": 8080,
+            "db_port": 25432,
+            "cpu_count": value,
+        }
+        mocked_load_conf.return_value = config
+        env_config = environment.EnvironmentConfig(tmp_path, None, None)
+        assert env_config.cpu_count == expected_cpu_count
+
+    @mock.patch(
+        "composer_local_dev.environment.EnvironmentConfig.load_configuration_from_file"
+    )
+    @pytest.mark.parametrize("value", ["abc", -1, "nan"])
+    def test_cpu_count_invalid(self, mocked_load_conf, tmp_path, value):
+        config = {
+            "composer_image_version": "composer-2.0.25-airflow-2.2.5",
+            "composer_location": "us-central1",
+            "composer_project_id": "project",
+            "dags_path": "/dags/",
+            "plugins_path": "/plugins/",
+            "dag_dir_list_interval": 10,
+            "port": 8080,
+            "db_port": 25432,
+            "cpu_count": value,
+        }
+        mocked_load_conf.return_value = config
+        exp_error = constants.INVALID_CPU_LIMIT_VALUE_ERROR.format(value=value)
+        with pytest.raises(
+            errors.InvalidCpuLimitError, match=re.escape(exp_error)
+        ):
+            environment.EnvironmentConfig(tmp_path, None, None)
 
     @mock.patch(
         "composer_local_dev.environment.EnvironmentConfig.load_configuration_from_file"

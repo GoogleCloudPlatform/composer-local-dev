@@ -125,6 +125,37 @@ def test_create_with_data_path(mocked_env):
     assert "custom_data" == env_kwargs.get("data_path")
 
 
+@pytest.mark.parametrize(
+    "option, expected_cpu_count",
+    [
+        ("", None),
+        ("--container-cpu-limit 1.5", 1.5),
+        ("--container-cpu-limit 0", 0.0),
+    ],
+)
+@mock.patch("composer_local_dev.cli.composer_environment.Environment")
+def test_create_with_container_cpu_limit(
+    mocked_env, option, expected_cpu_count
+):
+    run_composer_and_assert_exit_code(
+        f"create --project 123 --from-image-version composer-2.0.16-airflow-2.2.5 {option} test",
+        exit_code=0,
+    )
+    _, env_kwargs = mocked_env.call_args
+    assert expected_cpu_count == env_kwargs.get("cpu_count")
+
+
+@pytest.mark.parametrize("cpu_limit", ["-1", "abc", "nan"])
+@mock.patch("composer_local_dev.cli.composer_environment.Environment")
+def test_create_with_invalid_container_cpu_limit(mocked_env, cpu_limit):
+    result = run_composer_and_assert_exit_code(
+        f"create --project 123 --from-image-version composer-2.0.16-airflow-2.2.5 --container-cpu-limit {cpu_limit} test",
+        exit_code=2,
+    )
+    assert "--container-cpu-limit" in reformat_cli_output(result.output)
+    mocked_env.assert_not_called()
+
+
 class TestCreateCommandProjectId:
     @mock.patch("composer_local_dev.cli.utils.get_project_id", autospec=True)
     @mock.patch(

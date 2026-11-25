@@ -20,6 +20,33 @@ import pytest
 from tests.e2e import run_app, run_cmd
 
 
+def get_enforced_cpu_limit(container_name: str) -> float:
+    """
+    Return the CPU limit, in cores, that the kernel enforces on the container.
+
+    The limit is read from the cgroup of the running container instead of
+    the container configuration, as the engine can store a setting there
+    without applying it.
+    """
+    cgroup_dir = "/sys/fs/cgroup"
+    # cgroup v2
+    cpu_max = run_cmd(f"docker exec {container_name} cat {cgroup_dir}/cpu.max")
+    if cpu_max.returncode == 0:
+        quota, period = cpu_max.stdout.split()
+    else:
+        # cgroup v1
+        quota = run_cmd(
+            f"docker exec {container_name} "
+            f"cat {cgroup_dir}/cpu/cpu.cfs_quota_us"
+        ).stdout.strip()
+        period = run_cmd(
+            f"docker exec {container_name} "
+            f"cat {cgroup_dir}/cpu/cpu.cfs_period_us"
+        ).stdout.strip()
+    assert quota not in ("max", "-1"), "The container has no CPU limit"
+    return int(quota) / int(period)
+
+
 @pytest.mark.e2e
 def test_create_with_custom_paths_and_resource_limits(
     composer_image_version, valid_project_id, env_name
@@ -69,7 +96,7 @@ def test_create_with_custom_paths_and_resource_limits(
     container = client.containers.get(f"composer-local-dev-{env_name}")
     bytes_in_gb = 1024**3
     assert container.attrs["HostConfig"]["Memory"] == 4 * bytes_in_gb
-    assert container.attrs["HostConfig"]["CpuCount"] == 2
+    assert get_enforced_cpu_limit(f"composer-local-dev-{env_name}") == 2
 
     data_check = run_cmd(
         f"docker exec composer-local-dev-{env_name} "

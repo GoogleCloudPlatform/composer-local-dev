@@ -16,6 +16,7 @@ import getpass
 import io
 import json
 import logging
+import math
 import os
 import pathlib
 import platform
@@ -523,8 +524,7 @@ class EnvironmentConfig:
         self.location = self.get_str_param("composer_location")
         self.dags_path = self.get_str_param("dags_path")
         self.memory_limit = self.config.get("memory_limit") or None
-        cpu_raw = self.config.get("cpu_count")
-        self.cpu_count = int(cpu_raw) if cpu_raw is not None else None
+        self.cpu_count = self.parse_cpu_count()
         # Backwards compatibility: don't fail on missing plugins_path
         if "plugins_path" in self.config:
             self.plugins_path = self.get_str_param("plugins_path")
@@ -594,6 +594,26 @@ class EnvironmentConfig:
         except KeyError:
             raise errors.MissingRequiredParameterError(name) from None
 
+    def parse_cpu_count(self) -> Optional[float]:
+        """
+        Get the CPU limit of the container from the config.
+        Raises an error if the value is not a valid number of CPUs.
+
+        Returns:
+            Number of CPUs (can be fractional), where 0 means no limit,
+            or None if the limit is not set in the config.
+        """
+        value = self.config.get("cpu_count")
+        if value is None:
+            return None
+        try:
+            cpu_count = float(value)
+        except (TypeError, ValueError):
+            raise errors.InvalidCpuLimitError(value) from None
+        if not math.isfinite(cpu_count) or cpu_count < 0:
+            raise errors.InvalidCpuLimitError(value)
+        return cpu_count
+
     def parse_int_param(
         self,
         name: str,
@@ -641,7 +661,7 @@ class Environment:
         dag_dir_list_interval: int = 10,
         database_engine: str = constants.DatabaseEngine.postgresql,
         memory_limit: Optional[str] = None,
-        cpu_count: Optional[int] = None,
+        cpu_count: Optional[float] = None,
         port: Optional[int] = None,
         db_port: Optional[int] = None,
         pypi_packages: Optional[Dict] = None,
@@ -794,7 +814,7 @@ class Environment:
         database_engine: str,
         data_path: Optional[str] = None,
         memory_limit: Optional[str] = None,
-        cpu_count: Optional[int] = None,
+        cpu_count: Optional[float] = None,
         editable_dependencies: Optional[List[str]] = None,
     ):
         """
@@ -1038,6 +1058,28 @@ class Environment:
                 raise errors.EnvironmentAlreadyRunningError(self.name) from None
             raise
 
+    def get_container_nano_cpus(self) -> Optional[int]:
+        """Returns the Airflow container CPU limit as ``NanoCpus`` (1e-9 CPUs),
+        or None if the container must not have a CPU limit.
+        ``CpuCount`` is not used: it is ignored for Linux containers."""
+        cpu_count = self.container_cpu_count
+        if cpu_count is None:
+            cpu_count = constants.DOCKER_CONTAINER_CPU_COUNT
+        cpu_count = float(cpu_count)
+        if cpu_count == 0:
+            return None
+        # Docker rejects the container if the limit is higher than the number
+        # of CPUs available to the engine (e.g. CPUs assigned to the VM).
+        available_cpus = self.docker_client.info().get("NCPU")
+        if isinstance(available_cpus, int) and 0 < available_cpus < cpu_count:
+            LOG.warning(
+                constants.CPU_LIMIT_EXCEEDS_AVAILABLE_WARNING.format(
+                    cpu_count=cpu_count, available_cpus=available_cpus
+                )
+            )
+            cpu_count = available_cpus
+        return round(cpu_count * constants.NANO_CPUS_PER_CPU)
+
     def create_airflow_container(self):
         """Creates a container with the Airflow components.
 
@@ -1086,9 +1128,6 @@ class Environment:
             self.container_memory_limit
             or constants.DOCKER_CONTAINER_MEMORY_LIMIT
         )
-        cpu_count = (
-            self.container_cpu_count or constants.DOCKER_CONTAINER_CPU_COUNT
-        )
         container_kwargs = {
             "image": self.image_tag,
             "name": self.container_name,
@@ -1097,7 +1136,7 @@ class Environment:
             "mounts": mounts,
             "ports": ports,
             "mem_limit": memory_limit,
-            "cpu_count": cpu_count,
+            "nano_cpus": self.get_container_nano_cpus(),
             "detach": True,
             "extra_hosts": {"host.docker.internal": "host-gateway"},
         }

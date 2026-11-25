@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import logging
+import math
 import pathlib
 import shutil
 from typing import List, Optional, Tuple, Union
@@ -245,6 +246,13 @@ option_location = click.option(
 )
 
 
+def _validate_cpu_limit(ctx, param, value):
+    """Rejects 'nan' and 'inf', which pass the range check of the option."""
+    if value is not None and not math.isfinite(value):
+        raise click.BadParameter(f"{value} is not a valid number of CPUs.")
+    return value
+
+
 @cli.command()
 @click.option(
     "--from-source-environment",
@@ -276,8 +284,11 @@ option_location = click.option(
 @click.option(
     "--container-cpu-limit",
     help="CPU limit for the container in cores. "
+    "Fractional values such as 1.5 are allowed and 0 means no limit. "
     "If not set, it will be set to 2 cores.",
     metavar="CPU_LIMIT",
+    type=click.FloatRange(min=0),
+    callback=_validate_cpu_limit,
 )
 @option_location
 @option_port
@@ -344,7 +355,7 @@ def create(
     plugins_path: Optional[pathlib.Path] = None,
     data_path: Optional[pathlib.Path] = None,
     container_memory_limit: Optional[str] = None,
-    container_cpu_limit: Optional[str] = None,
+    container_cpu_limit: Optional[float] = None,
     editable_dependencies: Optional[Tuple[str, ...]] = None,
 ):
     """

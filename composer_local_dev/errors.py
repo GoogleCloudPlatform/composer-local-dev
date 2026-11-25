@@ -146,6 +146,12 @@ class FailedToParseConfigParamIntRangeError(InvalidConfigurationError):
         super().__init__(msg)
 
 
+class InvalidCpuLimitError(InvalidConfigurationError):
+    def __init__(self, value):
+        msg = constants.INVALID_CPU_LIMIT_VALUE_ERROR.format(value=value)
+        super().__init__(msg)
+
+
 class FailedToParseConfigError(InvalidConfigurationError):
     def __init__(self, config_path, err):
         msg = constants.INVALID_CONFIGURATION_FILE_ERROR.format(

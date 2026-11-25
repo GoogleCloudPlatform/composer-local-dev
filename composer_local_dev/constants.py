@@ -303,6 +303,11 @@ INVALID_INT_RANGE_VALUE_ERROR = (
     "Invalid value for '{param_name}' configuration value. "
     "{value} is not in the range {allowed_range}."
 )
+INVALID_CPU_LIMIT_VALUE_ERROR = (
+    "Invalid value for 'cpu_count' configuration value. "
+    "'{value}' is not a valid CPU limit. Use a number of CPUs greater than 0 "
+    "(fractions such as 1.5 are allowed), or 0 for no limit."
+)
 INVALID_IMAGE_VERSION_ERROR = "Composer version must match `composer-(2.y.z|3)-airflow-a.b.c[-build.d]` pattern."
 IMAGE_VERSION_IS_NOT_SUPPORTED_ERROR = (
     "Composer version {image_version} is not supported. Please make sure to "
@@ -336,6 +341,12 @@ DOCKER_NOT_AVAILABLE_ERROR = (
 )
 DOCKER_CONTAINER_MEMORY_LIMIT = "4g"
 DOCKER_CONTAINER_CPU_COUNT = 2
+NANO_CPUS_PER_CPU = 10**9
+CPU_LIMIT_EXCEEDS_AVAILABLE_WARNING = (
+    "The CPU limit of {cpu_count:g} CPUs is higher than the {available_cpus} "
+    "CPUs available to the container engine. Limiting the container to "
+    "{available_cpus} CPUs."
+)
 NOT_MODIFIABLE_ENVIRONMENT_VARIABLES = {
     "AIRFLOW_HOME",
 }
