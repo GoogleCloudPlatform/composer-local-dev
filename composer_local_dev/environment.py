@@ -93,7 +93,7 @@ def get_image_mounts(
     }
     # Add kube_config_path only if it's provided
     if kube_config_path:
-        mount_paths[kube_config_path] = ".kube/"
+        mount_paths[kube_config_path] = ".kube/config"
     if constraints:
         mount_paths[constraints] = "composer_constraints.txt"
     if editable_dependencies:

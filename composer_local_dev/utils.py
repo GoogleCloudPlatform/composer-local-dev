@@ -158,7 +158,8 @@ def resolve_gcloud_config_path() -> str:
 
 def resolve_kube_config_path() -> Optional[str]:
     """
-    Returns the absolute path the kubectl CLI's configuration directory from environmental variable if provided.
+    Returns the path to the kubectl CLI's configuration file, as set in the
+    KUBECONFIG environment variable, or None if the variable is not set.
     """
     return os.environ.get(constants.KUBECONFIG_PATH_ENV)
 

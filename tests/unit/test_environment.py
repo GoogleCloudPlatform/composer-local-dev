@@ -2135,7 +2135,7 @@ def test_get_image_mounts(mocked_mount):
     dags_path = "path/to/dags"
     plugins_path = "path/to/plugins"
     gcloud_path = "config/path"
-    kubeconfig_path = "/kube"
+    kubeconfig_path = "/kube/config"
     requirements = path / "requirements.txt"
     sqlite_db_path = path / "airflow.db"
     postgresql_data_path = path / "postgresql_data"
@@ -2183,7 +2183,7 @@ def test_get_image_mounts(mocked_mount):
         ),
         mock.call(
             source=kubeconfig_path,
-            target="/home/airflow/.kube/",
+            target="/home/airflow/.kube/config",
             type="bind",
         ),
     ]
@@ -2213,7 +2213,7 @@ def test_get_image_mounts_with_editable_dependencies(mocked_mount):
     dags_path = "path/to/dags"
     plugins_path = "path/to/plugins"
     gcloud_path = "config/path"
-    kubeconfig_path = "/kube"
+    kubeconfig_path = "/kube/config"
     requirements = path / "requirements.txt"
     sqlite_db_path = path / "airflow.db"
     postgresql_data_path = path / "postgresql_data"
@@ -2262,7 +2262,7 @@ def test_get_image_mounts_with_editable_dependencies(mocked_mount):
         ),
         mock.call(
             source=kubeconfig_path,
-            target="/home/airflow/.kube/",
+            target="/home/airflow/.kube/config",
             type="bind",
         ),
         mock.call(
@@ -2324,7 +2324,7 @@ def test_get_image_mounts_with_custom_data_path(mocked_mount):
     plugins_path = "path/to/plugins"
     data_path = "custom/path/to/data"
     gcloud_path = "config/path"
-    kubeconfig_path = "/kube"
+    kubeconfig_path = "/kube/config"
     requirements = path / "requirements.txt"
     environment.get_image_mounts(
         path,
