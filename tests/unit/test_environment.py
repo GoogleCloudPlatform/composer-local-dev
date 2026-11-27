@@ -1722,6 +1722,15 @@ class TestEnvironment:
             == default_env.constraints_file
         )
 
+    @pytest.mark.parametrize(
+        "error_reason",
+        [
+            # Docker
+            "Bind for 0.0.0.0:25432 failed: port is already allocated",
+            # Podman (rootless)
+            "rootlessport listen tcp 0.0.0.0:25432: bind: address already in use",
+        ],
+    )
     @mock.patch("composer_local_dev.files.assert_data_path_exists")
     @mock.patch("composer_local_dev.files.assert_dag_path_exists")
     @mock.patch("composer_local_dev.files.assert_plugins_path_exists")
@@ -1739,15 +1748,14 @@ class TestEnvironment:
         mocked_line_fix,
         mocked_data_assert,
         default_env,
+        error_reason,
     ):
         default_env.port = 8083
         default_env.assert_requirements_exist = mock.Mock()
         container = mock.Mock()
         mocked_response = mock.Mock()
         mocked_response.status_code = constants.SERVER_ERROR_CODE
-        mocked_response.reason = (
-            "Bind for 0.0.0.0:8080 failed: port is already allocated"
-        )
+        mocked_response.reason = error_reason
         container.start.side_effect = docker_errors.APIError(
             "", response=mocked_response
         )

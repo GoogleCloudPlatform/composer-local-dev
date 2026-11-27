@@ -1470,9 +1470,9 @@ class Environment:
             )
 
             # TODO: (b/234552960) Test on different OS/language setting
-            if (
-                err.status_code == constants.SERVER_ERROR_CODE
-                and "port is already allocated" in str(err)
+            if err.status_code == constants.SERVER_ERROR_CODE and any(
+                marker in str(err)
+                for marker in constants.PORT_IN_USE_ERROR_MARKERS
             ):
                 container.remove()
                 if constants.DB_CONTAINER_NAME in container_name:

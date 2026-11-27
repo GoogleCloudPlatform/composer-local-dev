@@ -278,6 +278,10 @@ DB_PORT_IN_USE_ERROR = (
     "You can select different database port by using --db-port option when starting "
     "environment."
 )
+PORT_IN_USE_ERROR_MARKERS = (
+    "port is already allocated",
+    "address already in use",
+)
 ENVIRONMENT_FAILED_TO_START_ERROR = "Environment failed to start."
 ENV_DID_NOT_START_TIMEOUT_ERROR = (
     "Environment did not start in {seconds} seconds."
