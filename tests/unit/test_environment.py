@@ -1201,6 +1201,7 @@ class TestEnvironment:
         default_env.create_db_container = mock.Mock()
         default_env.wait_for_start = mock.Mock()
         default_env.wait_for_db_start = mock.Mock()
+        default_env.get_host_port = mock.Mock(return_value=8080)
         default_env.start()
         default_env.assert_requirements_exist.assert_called_once()
         # do not create container if it exists
@@ -1249,6 +1250,7 @@ class TestEnvironment:
         default_env.create_db_container = mock.Mock()
         default_env.wait_for_start = mock.Mock()
         default_env.wait_for_db_start = mock.Mock()
+        default_env.get_host_port = mock.Mock(return_value=8080)
 
         # Set custom image tag
         default_env.image_tag = "custom-image:dev"
@@ -1288,6 +1290,7 @@ class TestEnvironment:
         default_env.create_db_container = mock.Mock()
         default_env.wait_for_start = mock.Mock()
         default_env.wait_for_db_start = mock.Mock()
+        default_env.get_host_port = mock.Mock(return_value=8080)
         default_env.is_database_sqlite3 = False
 
         default_env.start(timeout_seconds=300)
@@ -1364,6 +1367,7 @@ class TestEnvironment:
         default_env.assert_requirements_exist = mock.Mock()
         default_env.wait_for_start = mock.Mock()
         default_env.wait_for_db_start = mock.Mock()
+        default_env.get_host_port = mock.Mock(return_value=8080)
         container = mock.Mock()
         container.status = "running"
         default_env.get_container = mock.Mock(return_value=container)

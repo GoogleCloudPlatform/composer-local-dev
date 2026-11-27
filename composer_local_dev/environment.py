@@ -1576,7 +1576,7 @@ class Environment:
                 dags_path=self.dags_path,
                 plugins_path=self.plugins_path,
                 data_path=self.data_path,
-                port=self.port,
+                port=self.get_host_port(),
             )
         )
 
