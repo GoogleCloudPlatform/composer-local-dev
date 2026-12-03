@@ -14,12 +14,19 @@
 
 import os
 import pathlib
+import platform
 import shlex
+import shutil
 import subprocess
 import textwrap
 from typing import Optional
 
 import pytest
+
+pytestmark = pytest.mark.skipif(
+    platform.system() == "Windows" or shutil.which("bash") is None,
+    reason="Testing entrypoint shell functions requires a Linux Bash environment.",
+)
 
 ENTRYPOINT = (
     pathlib.Path(__file__).parents[2]
