@@ -815,7 +815,7 @@ class TestEnvironment:
         default_env.docker_client.info.return_value = {"NCPU": 8}
         default_env.create_airflow_container()
         ports = {
-            f"8080/tcp": default_env.port,
+            "8080/tcp": ("127.0.0.1", default_env.port),
         }
         environment = {
             "AIRFLOW__API__AUTH_BACKEND": "airflow.api.auth.backend.default",
@@ -912,7 +912,7 @@ class TestEnvironment:
         default_env.docker_client.info.return_value = {"NCPU": 8}
         default_env.create_airflow_container()
         ports = {
-            f"8080/tcp": default_env.port,
+            "8080/tcp": ("127.0.0.1", default_env.port),
         }
         environment = {
             "AIRFLOW__API__AUTH_BACKEND": "airflow.api.auth.backend.default",
@@ -1205,7 +1205,7 @@ class TestEnvironment:
     ):
         default_env_postgresql.create_db_container()
         ports = {
-            f"5432/tcp": 25432,
+            "5432/tcp": ("127.0.0.1", 25432),
         }
         environment = {
             "PGDATA": "/var/lib/postgresql/data/pgdata",

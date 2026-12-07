@@ -1115,7 +1115,7 @@ class Environment:
                     "AIRFLOW__DATABASE__SQL_ALCHEMY_CONN": f"postgresql+psycopg2://postgres:airflow@{self.db_container_name}:5432/airflow",
                 },
                 "ports": {
-                    f"5432/tcp": self.db_port,
+                    "5432/tcp": ("127.0.0.1", self.db_port),
                 },
             },
         }
@@ -1209,7 +1209,7 @@ class Environment:
             )
 
         ports = {
-            f"8080/tcp": self.port,
+            "8080/tcp": ("127.0.0.1", self.port),
         }
         entrypoint = f"bash {constants.ENTRYPOINT_PATH}"
         memory_limit = (
