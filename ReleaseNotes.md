@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.13.1
+
+### Fixes
+
+- Bind exposed Airflow webserver (`8080/tcp`) and PostgreSQL (`5432/tcp`) host ports to `127.0.0.1`
+
 ## 0.13.0
 
 ### New
