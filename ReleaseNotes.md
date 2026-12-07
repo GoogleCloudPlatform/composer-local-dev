@@ -1,5 +1,43 @@
 # Release notes
 
+## 0.13.0
+
+### New
+
+- Support corporate TLS-inspecting proxy setup
+- Support custom CA certificates via an optional `certificates` directory
+- Support custom `pip.conf` files for private PyPI repositories
+- Support `constraints.txt` for locking pip dependency versions
+- Generate initial `constraints.txt` from the source Cloud Composer environment (`--from-source-environment`)
+- Use Composer local dev logging config when available in the image (`use_custom_logging`, enabled by default)
+
+### Changes
+
+- Migrate packaging metadata to `pyproject.toml` (PEP 621) and add `uv.lock`
+
+### Fixes
+
+- Keep Airflow variables readable after restart
+- Print actual container port in start message
+- Show port-in-use error on Podman
+- Enforce CPU limit of the Airflow container
+- Mount `KUBECONFIG` file as `~/.kube/config`
+- Disable gcloud file logging in containers
+- Fix `remove` command failure on Linux with Podman when using PostgreSQL
+- Run Airflow as the host user on rootless Podman
+- Pre-pull Docker images before the start timeout begins
+- Update `describe` command message for missing Kubernetes credentials
+- Pull database image only when not available locally
+- Wait for PostgreSQL TCP readiness on start (#142)
+
+### Miscellaneous
+
+- Compute and expose `COMPOSER_DEPS_HASH` for dependency change detection
+- Mount only the data directory in the database container
+- Fix SQLite value for `--database` option in `README.md`
+- Update `virtualenv` from 21.2.4 to 21.14.13 in `.kokoro/tests/requirements.txt`
+- Extend E2E tests and fix CI Docker mounts, teardown, and Windows entrypoint test skip
+
 ## 0.12.1
 
 ### New
