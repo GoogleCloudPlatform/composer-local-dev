@@ -486,9 +486,9 @@ class TestFixFilePermissions:
         assert mocked_chmod.call_args_list == [
             mock.call(0o0755),  # entrypoint.sh
             mock.call(0o0755),  # run.sh
-            mock.call(0o0666),  # requirements.txt
-            mock.call(0o0666),  # constraints.txt
-            mock.call(0o0666),  # airflow.db
+            mock.call(0o0644),  # requirements.txt
+            mock.call(0o0644),  # constraints.txt
+            mock.call(0o0660),  # airflow.db
         ]
 
     @mock.patch("pathlib.Path.chmod")
@@ -518,8 +518,8 @@ class TestFixFilePermissions:
         assert mocked_chmod.call_args_list == [
             mock.call(0o0755),  # entrypoint.sh
             mock.call(0o0755),  # run.sh
-            mock.call(0o0666),  # requirements.txt
-            mock.call(0o0666),  # constraints.txt
+            mock.call(0o0644),  # requirements.txt
+            mock.call(0o0644),  # constraints.txt
             mock.call(0o0755),  # postgresql_data directory
         ]
 

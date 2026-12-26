@@ -220,8 +220,8 @@ def fix_file_permissions(
         return
     make_file_readable_and_executable(entrypoint)
     make_file_readable_and_executable(run)
-    make_file_writeable(requirements)
-    make_file_writeable(constraints)
+    make_file_readable(requirements)
+    make_file_readable(constraints)
     if db_path.is_dir():
         make_file_readable_and_executable(db_path)
     else:
@@ -232,8 +232,12 @@ def make_file_readable_and_executable(file_path: pathlib.Path) -> None:
     file_path.chmod(0o0755)
 
 
+def make_file_readable(file_path: pathlib.Path) -> None:
+    file_path.chmod(0o0644)
+
+
 def make_file_writeable(file_path: pathlib.Path) -> None:
-    file_path.chmod(0o0666)
+    file_path.chmod(0o0660)
 
 
 def fix_line_endings(
