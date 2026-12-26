@@ -161,9 +161,9 @@ install_pip_config() {
 
 init_airflow() {
 
-  $run_as_user mkdir -p ${AIRFLOW__CORE__DAGS_FOLDER}
-  $run_as_user mkdir -p ${AIRFLOW__CORE__PLUGINS_FOLDER}
-  $run_as_user mkdir -p ${AIRFLOW__CORE__DATA_FOLDER}
+  $run_as_user mkdir -p "${AIRFLOW__CORE__DAGS_FOLDER}"
+  $run_as_user mkdir -p "${AIRFLOW__CORE__PLUGINS_FOLDER}"
+  $run_as_user mkdir -p "${AIRFLOW__CORE__DATA_FOLDER}"
 
   # That file exists in Composer < 1.19.2 and is responsible for linking name
   # `python` to python3 exec, in Composer >= 1.19.2 name `python` is already
@@ -221,10 +221,10 @@ create_user() {
 
 main() {
   sudo chown airflow:airflow airflow
-  sudo chmod +x $run_as_user
+  sudo chmod +x "$run_as_user"
 
   if [[ -n "$PGDATA" ]]; then
-    sudo chmod -R go+xrw $PGDATA
+    sudo chmod -R g+rwX "$PGDATA"
   fi
 
   # In Airflow 3, the airflow process needs access to create files in FAST_API_DIR
